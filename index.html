@@ -52,12 +52,12 @@ video{width:100%;max-width:420px;border-radius:16px;display:none}
 1992;Die Fantastischen Vier;Die da!?!
 1999;Die Fantastischen Vier;MfG
 1996;Tic Tac Toe;Verpiss dich
-1997;Rammstein;Engel
+2005;Wir sind Helden;Nur ein Wort
 2002;Sportfreunde Stiller;Ein Kompliment
 2003;Wir sind Helden;Denkmal
 2004;Juli;Perfekte Welle
 2004;Silbermond;Symphonie
-2005;Tokio Hotel;Durch den Monsun
+2019;Juju feat. Henning May;Vermissen
 2007;Ich + Ich;Vom selben Stern
 2008;Peter Fox;Haus am See
 2011;Tim Bendzko;Nur noch kurz die Welt retten
@@ -90,8 +90,8 @@ video{width:100%;max-width:420px;border-radius:16px;display:none}
 1995;Fettes Brot;Nordisch by Nature
 1998;Die Ärzte;Männer sind Schweine
 1988;Die Ärzte;Westerland
-1997;Rammstein;Du hast
-2001;Rammstein;Sonne
+2008;Peter Fox;Alles neu
+2008;Polarkreis 18;Allein Allein
 2005;Xavier Naidoo;Dieser Weg
 2007;Die Ärzte;Junge
 2004;Rosenstolz;Ich bin ich (Wir sind wir)
@@ -138,7 +138,7 @@ video{width:100%;max-width:420px;border-radius:16px;display:none}
 2011;Casper;So perfekt
 2016;Max Giesinger;80 Millionen
 2017;Ben Zucker;Na und?!
-2005;Tokio Hotel;Schrei</textarea>
+2023;Apache 207 & Udo Lindenberg;Komet</textarea>
 <button onclick="build()">Karten erzeugen</button>
 <button onclick="print()">Drucken</button>
 <p>Für die Druckerei:</p>
@@ -155,6 +155,9 @@ const $=id=>document.getElementById(id);
 const show=e=>$('msg').textContent=e.message||e;
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
 const qr=c=>SITE+'?c='+c.n;
+const DECADE={1950:'#ff9ecb',1960:'#ffa25c',1970:'#9be36d',1980:'#ffd23f',1990:'#ff7aa2',2000:'#6ee7d8',2010:'#b9a2ff',2020:'#7cc4ff'};
+const color=y=>DECADE[Math.floor(y/10)*10]||'#dddddd';
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 
 // Jede Zeile: Jahr;Interpret;Titel;Spotify-ID. Die Zeilennummer ist die Kartennummer.
 function songs(){
@@ -246,7 +249,7 @@ async function build(){
       if(s.id||!canSearch)continue;
       show('Suche Spotify-ID für Karte '+s.n+' von '+list.length+' …');
       const j=await api('/search?type=track&limit=5&q='+encodeURIComponent(s.title+' '+s.artist));
-      const hit=j.tracks.items.find(t=>t.artists.some(a=>a.name.toLowerCase().includes(s.artist.toLowerCase())));
+      const A=s.artist.toLowerCase(),hit=j.tracks.items.find(t=>t.artists.some(a=>{const n=a.name.toLowerCase();return n.includes(A)||A.includes(n)}));
       hit?s.id=hit.id:missing.push(s.n+' '+s.artist+': '+s.title);
       searched++;
       await new Promise(r=>setTimeout(r,200));
@@ -260,7 +263,6 @@ async function build(){
 }
 function render(cards){
   const out=$('sheets');out.innerHTML='';
-  const colors=['#ffd23f','#ff7aa2','#6ee7d8','#b9a2ff','#ffa25c','#9be36d'];
   for(let i=0;i<cards.length;i+=12){
     const group=cards.slice(i,i+12),front=page(),back=page();
     group.forEach(c=>new QRCode(cell(front),{text:qr(c),width:400,height:400,correctLevel:QRCode.CorrectLevel.M}));
@@ -268,7 +270,7 @@ function render(cards){
     for(let r=0;r<group.length;r+=3)for(let k=2;k>=0;k--){
       const d=cell(back),c=group[r+k];
       if(!c)continue;
-      d.style.background=colors[Math.floor(c.year/10)%6];
+      d.style.background=color(c.year);
       for(const [tag,text] of [['span',c.artist],['b',c.year],['i',c.title]]){
         const e=document.createElement(tag);e.textContent=text;d.append(e);
       }
@@ -284,7 +286,6 @@ function pdf(side){
   if(!CARDS.length)return show('Erst „Karten erzeugen“ drücken.');
   const W=59+2*BLEED,H=91+2*BLEED,{jsPDF}=window.jspdf;
   const d=new jsPDF({unit:'mm',format:[W,H],orientation:'portrait'});
-  const cols=[[255,210,63],[255,122,162],[110,231,216],[185,162,255],[255,162,92],[155,227,109]];
   CARDS.forEach((c,i)=>{
     if(i)d.addPage([W,H],'portrait');
     if(side==='front'){
@@ -293,7 +294,7 @@ function pdf(side){
       new QRCode(t,{text:qr(c),width:400,height:400,correctLevel:QRCode.CorrectLevel.M});
       d.addImage(t.querySelector('canvas').toDataURL('image/png'),'PNG',W/2-20,H/2-20,40,40);
     }else{
-      const k=cols[Math.floor(c.year/10)%6];
+      const k=rgb(color(c.year));
       d.setFillColor(...k);d.rect(0,0,W,H,'F');d.setTextColor(0,0,0);
       d.setFont('helvetica','normal');d.setFontSize(13);
       d.text(d.splitTextToSize(c.artist,50),W/2,H*0.25,{align:'center'});
