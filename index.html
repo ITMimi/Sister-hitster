@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schwester-Hitster</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#1d1148;color:#fff}
+h1{font-size:2.2rem;margin:.2em 0}
+button{font:inherit;font-weight:700;padding:14px 18px;margin:4px 4px 4px 0;border:0;border-radius:99px;background:#ffd23f;color:#1d1148}
+textarea{width:100%;box-sizing:border-box;height:220px}
+video{width:100%;max-width:420px;border-radius:16px;display:none}
+#msg{min-height:1.5em;font-size:1.1rem}
+.page{display:grid;grid-template-columns:repeat(3,63mm);grid-auto-rows:63mm;justify-content:center;background:#fff;color:#000;break-after:page}
+.c{box-sizing:border-box;border:.2mm dashed #999;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:4mm;overflow:hidden;font-size:11pt}
+.c b{font-size:34pt;margin:2mm 0}
+.c img,.c canvas{width:42mm;height:42mm}
+#sheets{overflow-x:auto}
+@page{size:A4;margin:10mm}
+@media print{body{padding:0;background:#fff}#ui{display:none}#sheets{overflow:visible}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body>
+<div id="ui">
+<h1>Schwester-Hitster</h1>
+<button onclick="login()">Mit Spotify anmelden</button>
+<button onclick="scan()">Karte scannen</button>
+<button onclick="api('/me/player/pause','PUT').catch(show)">Pause</button>
+<button id="cardBtn" style="display:none"></button>
+<p id="msg"></p>
+<video id="v" playsinline muted></video>
+<details><summary>Karten erstellen</summary>
+<p>Eine Zeile pro Song: Jahr;Interpret;Titel;Spotify-ID. Die Spotify-ID braucht die Seite nur zum Abspielen, sie steht nicht im QR-Code. Die Zeilennummer ist die Kartennummer: Reihenfolge nicht ändern, keine Leerzeilen, neue Songs nur unten anhängen.</p>
+<textarea id="list">1983;Nena;99 Luftballons
+1982;Trio;Da Da Da
+1982;Markus;Ich will Spaß
+1983;Peter Schilling;Major Tom
+1980;Ideal;Blaue Augen
+1980;Fehlfarben;Ein Jahr (Es geht voran)
+1982;Extrabreit;Flieger, grüß mir die Sonne
+1981;Joachim Witt;Goldener Reiter
+1981;Spider Murphy Gang;Schickeria
+1981;Spider Murphy Gang;Skandal im Sperrbezirk
+1983;Geier Sturzflug;Bruttosozialprodukt
+1984;Alphaville;Big in Japan
+1983;Nena;Leuchtturm
+1984;Herbert Grönemeyer;Männer
+1984;Herbert Grönemeyer;Bochum
+1983;Udo Lindenberg;Sonderzug nach Pankow
+1985;Falco;Rock Me Amadeus
+1981;Falco;Der Kommissar
+1984;Die Ärzte;Zu spät
+1993;Die Ärzte;Schrei nach Liebe
+1992;Die Fantastischen Vier;Die da!?!
+1999;Die Fantastischen Vier;MfG
+1996;Tic Tac Toe;Verpiss dich
+1997;Rammstein;Engel
+2002;Sportfreunde Stiller;Ein Kompliment
+2003;Wir sind Helden;Denkmal
+2004;Juli;Perfekte Welle
+2004;Silbermond;Symphonie
+2005;Tokio Hotel;Durch den Monsun
+2007;Ich + Ich;Vom selben Stern
+2008;Peter Fox;Haus am See
+2011;Tim Bendzko;Nur noch kurz die Welt retten
+2013;Helene Fischer;Atemlos durch die Nacht
+2014;Mark Forster;Au Revoir
+2015;Namika;Lieblingsmensch
+2016;AnnenMayKantereit;Pocahontas
+2019;Apache 207;Roller
+2022;Nina Chuba;Wildberry Lillet
+1966;Udo Jürgens;Merci, Chérie
+1974;Udo Jürgens;Griechischer Wein
+1973;Udo Lindenberg;Alles klar auf der Andrea Doria
+1970;Peter Maffay;Du
+1974;Reinhard Mey;Über den Wolken
+1978;Marius Müller-Westernhagen;Mit Pfefferminz bin ich dein Prinz
+1974;Nina Hagen;Du hast den Farbfilm vergessen
+1976;Peter Maffay;Und es war Sommer
+1991;Frank Zander;Hier kommt Kurt
+1982;Hubert Kah;Sternenhimmel
+1985;Münchener Freiheit;Ohne dich (schlaf ich heut Nacht nicht ein)
+1984;Nena;Irgendwie, irgendwo, irgendwann
+1984;Herbert Grönemeyer;Flugzeuge im Bauch
+1982;Spliff;Carbonara
+1988;Die Toten Hosen;Hier kommt Alex
+2012;Die Toten Hosen;Tage wie diese
+1992;Wolfgang Petry;Verlieben, verloren, vergessen, verzeih'n
+1992;Die Prinzen;Küssen verboten
+1993;Die Prinzen;Alles nur geklaut
+1987;Marius Müller-Westernhagen;Freiheit
+1995;Fettes Brot;Nordisch by Nature
+1998;Die Ärzte;Männer sind Schweine
+1988;Die Ärzte;Westerland
+1997;Rammstein;Du hast
+2001;Rammstein;Sonne
+2005;Xavier Naidoo;Dieser Weg
+2007;Die Ärzte;Junge
+2004;Rosenstolz;Ich bin ich (Wir sind wir)
+2002;Herbert Grönemeyer;Mensch
+2003;Wir sind Helden;Guten Tag
+2006;Sportfreunde Stiller;54, 74, 90, 2006
+2006;Silbermond;Das Beste
+2004;Sido;Mein Block
+2001;Seeed;Dickes B
+2005;Seeed;Ding
+2005;Revolverheld;Freunde bleiben
+2008;Clueso;Gewinner
+2012;Cro;Easy
+2011;Kraftklub;Ich will nicht nach Berlin
+2014;Andreas Bourani;Auf uns
+2014;Cro;Traum
+2016;Wincent Weiss;Musik sein
+2016;Mark Forster;Chöre
+2015;Sarah Connor;Wie schön du bist
+2017;LEA;Leiser
+2008;Philipp Poisel;Wie soll ein Mensch das ertragen
+2015;Joris;Herz über Kopf
+1985;Falco;Jeanny
+1981;BAP;Verdamp lang her
+1990;Matthias Reim;Verdammt, ich lieb' dich
+1995;Pur;Abenteuerland
+1997;Sabrina Setlur;Nur mir
+2004;Juli;Geile Zeit
+2004;Beatsteaks;Hand in Hand
+2011;Frida Gold;Wovon sollen wir träumen
+1980;Extrabreit;Hurra, hurra, die Schule brennt
+1982;Nena;Nur geträumt
+1981;Andreas Dorau;Fred vom Jupiter
+1980;Ideal;Berlin
+1980;Rheingold;Dreiklangsdimensionen
+1985;Heinz Rudolf Kunze;Dein ist mein ganzes Herz
+1986;Rio Reiser;König von Deutschland
+1995;Die Fantastischen Vier;Sie ist weg
+2000;Stefan Raab;Wadde hadde dudde da
+1996;Fettes Brot;Jein
+2004;Mia.;Hungriges Herz
+2009;Silbermond;Irgendwas bleibt
+2010;Unheilig;Geboren um zu leben
+2011;Casper;So perfekt
+2016;Max Giesinger;80 Millionen
+2017;Ben Zucker;Na und?!
+2005;Tokio Hotel;Schrei</textarea>
+<button onclick="build()">Karten erzeugen</button>
+<button onclick="print()">Drucken</button>
+<p>Für die Druckerei:</p>
+<button onclick="pdf('front')">PDF Vorderseiten</button>
+<button onclick="pdf('back')">PDF Rückseiten</button>
+</details>
+</div>
+<div id="sheets"></div>
+<script>
+const CLIENT_ID='e8f5953c321c43198f51e47159b906b4';
+const SITE='https://itmimi.github.io/schwester-hitster/'; // Diese Adresse steht in allen QR-Codes. Nach dem Druck nie mehr ändern.
+const REDIRECT=location.origin+location.pathname;
+const $=id=>document.getElementById(id);
+const show=e=>$('msg').textContent=e.message||e;
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+const qr=c=>SITE+'?c='+c.n;
+
+// Jede Zeile: Jahr;Interpret;Titel;Spotify-ID. Die Zeilennummer ist die Kartennummer.
+function songs(){
+  return $('list').value.split('\n').map(l=>l.split(';').map(s=>s.trim())).filter(r=>r.length>2)
+    .map(([year,artist,title,id],i)=>({n:i+1,year,artist,title,id:id||''}));
+}
+
+async function login(){
+  const v=b64(crypto.getRandomValues(new Uint8Array(48)));
+  localStorage.v=v;
+  const c=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+  location='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',redirect_uri:REDIRECT,code_challenge_method:'S256',code_challenge:c,scope:'user-modify-playback-state user-read-playback-state'});
+}
+async function token(params){
+  const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',body:new URLSearchParams({client_id:CLIENT_ID,...params})});
+  const j=await r.json();
+  if(!j.access_token){delete localStorage.r;throw Error('Bitte neu anmelden.')}
+  localStorage.t=j.access_token;
+  localStorage.exp=Date.now()+(j.expires_in-60)*1000;
+  if(j.refresh_token)localStorage.r=j.refresh_token;
+}
+async function api(path,method='GET',body,tries=0){
+  if(!localStorage.r)throw Error('Bitte zuerst anmelden.');
+  if(Date.now()>+localStorage.exp)await token({grant_type:'refresh_token',refresh_token:localStorage.r});
+  const r=await fetch('https://api.spotify.com/v1'+path,{method,headers:{Authorization:'Bearer '+localStorage.t,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+  if(r.status===429){
+    const j=await r.json().catch(()=>({}));
+    if(JSON.stringify(j).includes('QUOTA_EXCEEDED'))throw Error('Spotify-Limit für heute erreicht. Bitte später nochmal versuchen.');
+    if(tries<3){
+      const s=+r.headers.get('Retry-After')||5;
+      show('Spotify bremst kurz, warte '+s+' Sekunden …');
+      await new Promise(x=>setTimeout(x,s*1000));
+      return api(path,method,body,tries+1);
+    }
+  }
+  if(r.status===403)throw Error('Spotify sagt Nein (403). Mögliche Gründe: Konto nicht in der App freigeschaltet, kein Premium, oder fehlende Berechtigung.');
+  if(r.status===404&&path.startsWith('/me/player'))throw Error('Kein aktives Gerät. Öffne kurz die Spotify-App, dann nochmal scannen.');
+  if(!r.ok)throw Error('Spotify-Fehler '+r.status+'. Bitte nochmal versuchen.');
+  const t=await r.text();
+  try{return JSON.parse(t)}catch{return{}}
+}
+async function play(uri){
+  const {devices=[]}=await api('/me/player/devices');
+  const d=devices.find(x=>x.is_active)||devices.find(x=>x.type==='Smartphone')||devices[0];
+  if(!d)throw Error('Öffne kurz die Spotify-App, dann nochmal scannen.');
+  await api('/me/player/play?device_id='+d.id,'PUT',{uris:[uri]});
+  show('Läuft. Ratet!');
+}
+async function playCard(n){
+  const s=songs()[n-1];
+  if(!s)return show('Karte '+n+' gibt es nicht.');
+  if(!s.id)return show('Für Karte '+n+' fehlt noch die Spotify-ID.');
+  if(!localStorage.r){sessionStorage.card=n;return login()}
+  await play('spotify:track:'+s.id);
+}
+function offer(n){
+  if(!n)return;
+  delete sessionStorage.card;
+  const b=$('cardBtn');
+  b.textContent='▶ Karte '+n+' abspielen';b.style.display='';
+  b.onclick=()=>{b.style.display='none';playCard(+n).catch(show)};
+}
+let stream;
+async function scan(){
+  try{
+    const v=$('v'),cv=document.createElement('canvas'),x=cv.getContext('2d',{willReadFrequently:true});
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    v.srcObject=stream;v.style.display='block';await v.play();show('QR-Code vor die Kamera halten');
+    (function tick(){
+      if(v.videoWidth){
+        cv.width=v.videoWidth;cv.height=v.videoHeight;x.drawImage(v,0,0);
+        const q=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);
+        const c=q&&q.data.match(/[?&]c=(\d+)/);
+        const m=q&&q.data.match(/(?:spotify:track:|open\.spotify\.com\/(?:intl-[a-z]+\/)?track\/)([A-Za-z0-9]+)/);
+        if(c||m){
+          stream.getTracks().forEach(t=>t.stop());v.style.display='none';
+          (c?playCard(+c[1]):play('spotify:track:'+m[1])).catch(show);return;
+        }
+      }
+      requestAnimationFrame(tick);
+    })();
+  }catch(e){show('Kamera nicht verfügbar: '+e.message)}
+}
+async function build(){
+  try{
+    const list=songs(),missing=[],canSearch=!!localStorage.r;
+    let searched=0;
+    for(const s of list){
+      if(s.id||!canSearch)continue;
+      show('Suche Spotify-ID für Karte '+s.n+' von '+list.length+' …');
+      const j=await api('/search?type=track&limit=5&q='+encodeURIComponent(s.title+' '+s.artist));
+      const hit=j.tracks.items.find(t=>t.artists.some(a=>a.name.toLowerCase().includes(s.artist.toLowerCase())));
+      hit?s.id=hit.id:missing.push(s.n+' '+s.artist+': '+s.title);
+      searched++;
+      await new Promise(r=>setTimeout(r,200));
+    }
+    if(searched)$('list').value=list.map(s=>[s.year,s.artist,s.title,s.id].join(';')).join('\n');
+    CARDS=list;render(CARDS);
+    const noId=list.filter(s=>!s.id).length;
+    if(!canSearch&&noId)return show(list.length+' Karten fertig zum Drucken. Spotify-IDs fehlen noch bei '+noId+' Karten: die braucht es erst zum Spielen. Dafür später anmelden und nochmal „Karten erzeugen“ drücken.');
+    show(list.length+' Karten fertig.'+(missing.length?' Ohne Spotify-ID (Karte spielt sonst nichts ab): '+missing.join(', '):''));
+  }catch(e){show(e)}
+}
+function render(cards){
+  const out=$('sheets');out.innerHTML='';
+  const colors=['#ffd23f','#ff7aa2','#6ee7d8','#b9a2ff','#ffa25c','#9be36d'];
+  for(let i=0;i<cards.length;i+=12){
+    const group=cards.slice(i,i+12),front=page(),back=page();
+    group.forEach(c=>new QRCode(cell(front),{text:qr(c),width:400,height:400,correctLevel:QRCode.CorrectLevel.M}));
+    // Rückseiten zeilenweise gespiegelt für beidseitigen Druck (lange Seite)
+    for(let r=0;r<group.length;r+=3)for(let k=2;k>=0;k--){
+      const d=cell(back),c=group[r+k];
+      if(!c)continue;
+      d.style.background=colors[Math.floor(c.year/10)%6];
+      for(const [tag,text] of [['span',c.artist],['b',c.year],['i',c.title]]){
+        const e=document.createElement(tag);e.textContent=text;d.append(e);
+      }
+    }
+  }
+  function page(){const p=document.createElement('div');p.className='page';out.append(p);return p}
+  function cell(p){const d=document.createElement('div');d.className='c';p.append(d);return d}
+}
+
+const BLEED=3; // mm Beschnitt rundherum. Falls die Druckerei keinen verlangt: 0
+let CARDS=[];
+function pdf(side){
+  if(!CARDS.length)return show('Erst „Karten erzeugen“ drücken.');
+  const W=59+2*BLEED,H=91+2*BLEED,{jsPDF}=window.jspdf;
+  const d=new jsPDF({unit:'mm',format:[W,H],orientation:'portrait'});
+  const cols=[[255,210,63],[255,122,162],[110,231,216],[185,162,255],[255,162,92],[155,227,109]];
+  CARDS.forEach((c,i)=>{
+    if(i)d.addPage([W,H],'portrait');
+    if(side==='front'){
+      d.setFillColor(255,255,255);d.rect(0,0,W,H,'F');
+      const t=document.createElement('div');
+      new QRCode(t,{text:qr(c),width:400,height:400,correctLevel:QRCode.CorrectLevel.M});
+      d.addImage(t.querySelector('canvas').toDataURL('image/png'),'PNG',W/2-20,H/2-20,40,40);
+    }else{
+      const k=cols[Math.floor(c.year/10)%6];
+      d.setFillColor(...k);d.rect(0,0,W,H,'F');d.setTextColor(0,0,0);
+      d.setFont('helvetica','normal');d.setFontSize(13);
+      d.text(d.splitTextToSize(c.artist,50),W/2,H*0.25,{align:'center'});
+      d.setFont('helvetica','bold');d.setFontSize(44);d.text(String(c.year),W/2,H/2+6,{align:'center'});
+      d.setFont('helvetica','italic');d.setFontSize(13);
+      d.text(d.splitTextToSize(c.title,50),W/2,H*0.74,{align:'center'});
+    }
+  });
+  d.save(side==='front'?'vorderseiten.pdf':'rueckseiten.pdf');
+}
+
+// Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
+const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
+if(code||qs.get('c'))history.replaceState(0,'',REDIRECT);
+if(code)token({grant_type:'authorization_code',code,redirect_uri:REDIRECT,code_verifier:localStorage.v}).then(()=>{show('Angemeldet.');offer(pending)}).catch(show);
+else offer(pending);
+</script></body></html>
