@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Schwester-Hitster</title>
+<title>Sister Hitster</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -11,16 +11,21 @@ button{font:inherit;font-weight:700;padding:14px 18px;margin:4px 4px 4px 0;borde
 textarea{width:100%;box-sizing:border-box;height:220px}
 video{width:100%;max-width:420px;border-radius:16px;display:none}
 #msg{min-height:1.5em;font-size:1.1rem}
-.page{display:grid;grid-template-columns:repeat(3,63mm);grid-auto-rows:63mm;justify-content:center;background:#fff;color:#000;break-after:page}
-.c{box-sizing:border-box;border:.2mm dashed #999;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:4mm;overflow:hidden;font-size:11pt}
-.c b{font-size:34pt;margin:2mm 0}
-.c img,.c canvas{width:42mm;height:42mm}
-#sheets{overflow-x:auto}
+.page{display:grid;grid-template-columns:repeat(3,50mm);grid-auto-rows:90mm;gap:0;justify-content:center;background:#fff;color:#000;break-after:page;padding:2mm 0}
+.c{box-sizing:border-box;width:50mm;height:90mm;outline:.2mm dashed #999;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow:hidden}
+.c.front{background:#1d1148;color:#fff}
+.c .logo{position:absolute;top:7mm;left:0;right:0;font-weight:900;font-size:11.5pt;letter-spacing:.3pt}.c .logo span{color:#ffd23f}
+.c .disc{width:44mm;height:44mm;border-radius:50%;background:repeating-radial-gradient(circle,#111 0 .6mm,#2c2c2c .6mm 1.1mm);display:flex;align-items:center;justify-content:center}
+.c .lab{width:28mm;height:28mm;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center}
+.c .lab canvas,.c .lab img{width:19mm;height:19mm;display:block}
+.c .foot{position:absolute;bottom:5.5mm;left:0;right:0;font-size:7.5pt;color:#c9c3e6}
+.c .badge{position:absolute;top:3.5mm;left:3.5mm;font-size:7pt;font-weight:700;background:rgba(255,255,255,.55);border-radius:99px;padding:.5mm 2mm}
+.c .artist{font-size:10.5pt;padding:0 3.5mm}.c .year{font-size:34pt;font-weight:800;margin:2mm 0}.c .title{font-size:10.5pt;font-style:italic;padding:0 3.5mm}
 @page{size:A4;margin:10mm}
 @media print{body{padding:0;background:#fff}#ui{display:none}#sheets{overflow:visible}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body>
 <div id="ui">
-<h1>Schwester-Hitster</h1>
+<h1>Sister Hitster</h1>
 <button onclick="login()">Mit Spotify anmelden</button>
 <button onclick="scan()">Karte scannen</button>
 <button onclick="api('/me/player/pause','PUT').catch(show)">Pause</button>
@@ -142,6 +147,7 @@ video{width:100%;max-width:420px;border-radius:16px;display:none}
 <button onclick="build()">Karten erzeugen</button>
 <button onclick="print()">Drucken</button>
 <p>Für die Druckerei:</p>
+<button onclick="pdf('both')">PDF für die Druckerei (Vorder- und Rückseite abwechselnd)</button>
 <button onclick="pdf('front')">PDF Vorderseiten</button>
 <button onclick="pdf('back')">PDF Rückseiten</button>
 </details>
@@ -262,48 +268,91 @@ async function build(){
   }catch(e){show(e)}
 }
 function render(cards){
+  // Bildschirm-Vorschau und Druck zu Hause: 9 Karten pro A4-Seite, Rückseiten zeilenweise gespiegelt (beidseitig, lange Kante)
   const out=$('sheets');out.innerHTML='';
-  for(let i=0;i<cards.length;i+=12){
-    const group=cards.slice(i,i+12),front=page(),back=page();
-    group.forEach(c=>new QRCode(cell(front),{text:qr(c),width:400,height:400,correctLevel:QRCode.CorrectLevel.M}));
-    // Rückseiten zeilenweise gespiegelt für beidseitigen Druck (lange Seite)
+  for(let i=0;i<cards.length;i+=9){
+    const group=cards.slice(i,i+9),front=page(),back=page();
+    group.forEach(c=>{
+      const d=cell(front);d.classList.add('front');
+      d.innerHTML='<div class="logo">SISTER <span>HITSTER</span></div><div class="disc"><div class="lab"></div></div><div class="foot">Scannen · Raten · Umdrehen</div>';
+      new QRCode(d.querySelector('.lab'),{text:qr(c),width:300,height:300,correctLevel:QRCode.CorrectLevel.L});
+    });
     for(let r=0;r<group.length;r+=3)for(let k=2;k>=0;k--){
       const d=cell(back),c=group[r+k];
-      if(!c)continue;
+      if(!c){d.style.outline='none';continue}
       d.style.background=color(c.year);
-      for(const [tag,text] of [['span',c.artist],['b',c.year],['i',c.title]]){
-        const e=document.createElement(tag);e.textContent=text;d.append(e);
+      for(const [cls,text] of [['badge',decade(c.year)],['artist',c.artist],['year',c.year],['title',c.title]]){
+        const e=document.createElement('div');e.className=cls;e.textContent=text;d.append(e);
       }
     }
   }
   function page(){const p=document.createElement('div');p.className='page';out.append(p);return p}
   function cell(p){const d=document.createElement('div');d.className='c';p.append(d);return d}
 }
+const decade=y=>{const d=Math.floor(y/10)*10;return (d<2000?d%100:d)+'er'};
 
-const BLEED=3; // mm Beschnitt rundherum. Falls die Druckerei keinen verlangt: 0
+const W=50,H=90; // Kartengröße in mm (Visitenkarte, hochkant)
+const BLEED=2; // mm Beschnitt rundherum
 let CARDS=[];
+// QR-Code als Vektorgrafik ins PDF zeichnen (gestochen scharf und kleine Datei)
+function qrVector(d,c,x,y,size){
+  const t=document.createElement('div');
+  const q=new QRCode(t,{text:qr(c),width:64,height:64,correctLevel:QRCode.CorrectLevel.L})._oQRCode;
+  const n=q.getModuleCount(),m=size/n;
+  d.setFillColor(0,0,0);
+  for(let r=0;r<n;r++){
+    let start=-1;
+    for(let k=0;k<=n;k++){
+      const dark=k<n&&q.isDark(r,k);
+      if(dark&&start<0)start=k;
+      if(!dark&&start>=0){d.rect(x+start*m,y+r*m,(k-start)*m+.01,m+.01,'F');start=-1}
+    }
+  }
+}
+function drawFront(d,c){
+  const B=BLEED,cx=B+W/2,cy=B+H/2;
+  d.setFillColor(29,17,72);d.rect(0,0,W+2*B,H+2*B,'F');
+  // Logo
+  d.setFont('helvetica','bold');d.setFontSize(11.5);
+  const a='SISTER ',b='HITSTER',wa=d.getTextWidth(a),wb=d.getTextWidth(b),x0=cx-(wa+wb)/2,ty=B+10.5;
+  d.setTextColor(255,255,255);d.text(a,x0,ty);d.setTextColor(255,210,63);d.text(b,x0+wa,ty);
+  // Schallplatte mit Rillen
+  d.setFillColor(17,17,17);d.circle(cx,cy,22,'F');
+  d.setDrawColor(48,48,48);d.setLineWidth(.18);
+  for(let r=14.8;r<21.6;r+=.7)d.circle(cx,cy,r,'S');
+  // Label mit QR-Code
+  d.setFillColor(255,255,255);d.circle(cx,cy,14,'F');
+  qrVector(d,c,cx-9.5,cy-9.5,19);
+  // Spruch
+  d.setFont('helvetica','normal');d.setFontSize(7.5);d.setTextColor(201,195,230);
+  d.text('Scannen · Raten · Umdrehen',cx,B+H-5.5,{align:'center'});
+}
+function drawBack(d,c){
+  const B=BLEED,cx=B+W/2,k=rgb(color(c.year));
+  d.setFillColor(...k);d.rect(0,0,W+2*B,H+2*B,'F');
+  // Jahrzehnt-Plakette
+  const lbl=decade(c.year);d.setFont('helvetica','bold');d.setFontSize(7);
+  const bw=d.getTextWidth(lbl)+4;
+  d.setFillColor(...k.map(v=>Math.round(v+(255-v)*.55)));d.roundedRect(B+3.5,B+3.5,bw,4.2,2.1,2.1,'F');
+  d.setTextColor(0,0,0);d.text(lbl,B+3.5+bw/2,B+6.5,{align:'center'});
+  d.setFont('helvetica','normal');d.setFontSize(10.5);
+  d.text(d.splitTextToSize(c.artist,W-8),cx,B+H*.27,{align:'center'});
+  d.setFont('helvetica','bold');d.setFontSize(34);d.text(String(c.year),cx,B+H/2+4.5,{align:'center'});
+  d.setFont('helvetica','italic');d.setFontSize(10.5);
+  d.text(d.splitTextToSize(c.title,W-8),cx,B+H*.68,{align:'center'});
+}
+// side: 'front' = nur Vorderseiten, 'back' = nur Rückseiten, 'both' = abwechselnd Vorder-/Rückseite (für die Druckerei)
 function pdf(side){
   if(!CARDS.length)return show('Erst „Karten erzeugen“ drücken.');
-  const W=59+2*BLEED,H=91+2*BLEED,{jsPDF}=window.jspdf;
-  const d=new jsPDF({unit:'mm',format:[W,H],orientation:'portrait'});
-  CARDS.forEach((c,i)=>{
-    if(i)d.addPage([W,H],'portrait');
-    if(side==='front'){
-      d.setFillColor(255,255,255);d.rect(0,0,W,H,'F');
-      const t=document.createElement('div');
-      new QRCode(t,{text:qr(c),width:400,height:400,correctLevel:QRCode.CorrectLevel.M});
-      d.addImage(t.querySelector('canvas').toDataURL('image/png'),'PNG',W/2-20,H/2-20,40,40);
-    }else{
-      const k=rgb(color(c.year));
-      d.setFillColor(...k);d.rect(0,0,W,H,'F');d.setTextColor(0,0,0);
-      d.setFont('helvetica','normal');d.setFontSize(13);
-      d.text(d.splitTextToSize(c.artist,50),W/2,H*0.25,{align:'center'});
-      d.setFont('helvetica','bold');d.setFontSize(44);d.text(String(c.year),W/2,H/2+6,{align:'center'});
-      d.setFont('helvetica','italic');d.setFontSize(13);
-      d.text(d.splitTextToSize(c.title,50),W/2,H*0.74,{align:'center'});
-    }
+  const PW=W+2*BLEED,PH=H+2*BLEED,{jsPDF}=window.jspdf;
+  const d=new jsPDF({unit:'mm',format:[PW,PH],orientation:'portrait'});
+  let first=true;
+  const add=()=>{if(!first)d.addPage([PW,PH],'portrait');first=false};
+  CARDS.forEach(c=>{
+    if(side!=='back'){add();drawFront(d,c)}
+    if(side!=='front'){add();drawBack(d,c)}
   });
-  d.save(side==='front'?'vorderseiten.pdf':'rueckseiten.pdf');
+  d.save({front:'sister-hitster-vorderseiten.pdf',back:'sister-hitster-rueckseiten.pdf',both:'sister-hitster-druck.pdf'}[side]);
 }
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
