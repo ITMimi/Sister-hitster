@@ -146,7 +146,10 @@ video{width:100%;max-width:420px;border-radius:16px;display:none}
 2023;Apache 207 & Udo Lindenberg;Komet</textarea>
 <button onclick="build()">Karten erzeugen</button>
 <button onclick="print()">Drucken</button>
-<p>Für die Druckerei:</p>
+<p>Für die Druckerei: <select id="fmt" onchange="setFormat()" style="font:inherit;padding:6px;border-radius:8px">
+<option value="minicopy">Visitenkarte 50×90 mm (Minicopy)</option>
+<option value="meinspiel">Spielkarte 59×91 mm (meinspiel.de)</option>
+</select></p>
 <button onclick="pdf('both')">PDF für die Druckerei (Vorder- und Rückseite abwechselnd)</button>
 <button onclick="sheets()">A4-Bögen zum Selberdrucken (9 pro Seite, mit Schnittmarken)</button>
 <button onclick="pdf('front')">PDF Vorderseiten</button>
@@ -292,8 +295,10 @@ function render(cards){
 }
 const decade=y=>{const d=Math.floor(y/10)*10;return (d<2000?d%100:d)+'er'};
 
-const W=50,H=90; // Kartengröße in mm (Visitenkarte, hochkant)
-const BLEED=2; // mm Beschnitt rundherum
+// Kartengröße in mm und Beschnitt, je nach Druckerei (Auswahl über dem PDF-Knopf)
+const FORMATS={minicopy:[50,90,2],meinspiel:[59,91,3]};
+let W=50,H=90,BLEED=2;
+function setFormat(){[W,H,BLEED]=FORMATS[$('fmt').value]}
 let CARDS=[];
 // QR-Code als Vektorgrafik ins PDF zeichnen (gestochen scharf und kleine Datei)
 function qrVector(d,c,x,y,size){
@@ -346,6 +351,7 @@ function drawBack(d,c,ox=0,oy=0){
 // A4-Bögen zum Selberdrucken: 9 Karten pro Seite (3×3) mit Schnittmarken.
 // Seite 1 = Vorderseiten, Seite 2 = Rückseiten (zeilenweise gespiegelt für beidseitigen Druck über die lange Kante), usw.
 function sheets(){
+  setFormat();
   if(!CARDS.length)return show('Erst „Karten erzeugen“ drücken.');
   const {jsPDF}=window.jspdf,d=new jsPDF({unit:'mm',format:'a4',orientation:'portrait'});
   const CW=W+2*BLEED,CH=H+2*BLEED,mx=(210-3*CW)/2,my=(297-3*CH)/2;
@@ -367,6 +373,7 @@ function sheets(){
 }
 // side: 'front' = nur Vorderseiten, 'back' = nur Rückseiten, 'both' = abwechselnd Vorder-/Rückseite (für die Druckerei)
 function pdf(side){
+  setFormat();
   if(!CARDS.length)return show('Erst „Karten erzeugen“ drücken.');
   const PW=W+2*BLEED,PH=H+2*BLEED,{jsPDF}=window.jspdf;
   const d=new jsPDF({unit:'mm',format:[PW,PH],orientation:'portrait'});
