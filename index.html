@@ -148,6 +148,7 @@ video{width:100%;max-width:420px;border-radius:16px;display:none}
 <button onclick="print()">Drucken</button>
 <p>Für die Druckerei:</p>
 <button onclick="pdf('both')">PDF für die Druckerei (Vorder- und Rückseite abwechselnd)</button>
+<button onclick="sheets()">A4-Bögen zum Selberdrucken (9 pro Seite, mit Schnittmarken)</button>
 <button onclick="pdf('front')">PDF Vorderseiten</button>
 <button onclick="pdf('back')">PDF Rückseiten</button>
 </details>
@@ -309,12 +310,13 @@ function qrVector(d,c,x,y,size){
     }
   }
 }
-function drawFront(d,c){
-  const B=BLEED,cx=B+W/2,cy=B+H/2;
-  d.setFillColor(29,17,72);d.rect(0,0,W+2*B,H+2*B,'F');
+// ox,oy: linke obere Ecke der Karte inkl. Beschnitt (für A4-Bögen); X,Y: Ecke der fertigen Karte
+function drawFront(d,c,ox=0,oy=0){
+  const B=BLEED,X=ox+B,Y=oy+B,cx=X+W/2,cy=Y+H/2;
+  d.setFillColor(29,17,72);d.rect(ox,oy,W+2*B,H+2*B,'F');
   // Logo
   d.setFont('helvetica','bold');d.setFontSize(11.5);
-  const a='SISTER ',b='HITSTER',wa=d.getTextWidth(a),wb=d.getTextWidth(b),x0=cx-(wa+wb)/2,ty=B+10.5;
+  const a='SISTER ',b='HITSTER',wa=d.getTextWidth(a),wb=d.getTextWidth(b),x0=cx-(wa+wb)/2,ty=Y+10.5;
   d.setTextColor(255,255,255);d.text(a,x0,ty);d.setTextColor(255,210,63);d.text(b,x0+wa,ty);
   // Schallplatte mit Rillen
   d.setFillColor(17,17,17);d.circle(cx,cy,22,'F');
@@ -325,21 +327,43 @@ function drawFront(d,c){
   qrVector(d,c,cx-9.5,cy-9.5,19);
   // Spruch
   d.setFont('helvetica','normal');d.setFontSize(7.5);d.setTextColor(201,195,230);
-  d.text('Scannen · Raten · Umdrehen',cx,B+H-5.5,{align:'center'});
+  d.text('Scannen · Raten · Umdrehen',cx,Y+H-5.5,{align:'center'});
 }
-function drawBack(d,c){
-  const B=BLEED,cx=B+W/2,k=rgb(color(c.year));
-  d.setFillColor(...k);d.rect(0,0,W+2*B,H+2*B,'F');
+function drawBack(d,c,ox=0,oy=0){
+  const B=BLEED,X=ox+B,Y=oy+B,cx=X+W/2,k=rgb(color(c.year));
+  d.setFillColor(...k);d.rect(ox,oy,W+2*B,H+2*B,'F');
   // Jahrzehnt-Plakette
   const lbl=decade(c.year);d.setFont('helvetica','bold');d.setFontSize(7);
   const bw=d.getTextWidth(lbl)+4;
-  d.setFillColor(...k.map(v=>Math.round(v+(255-v)*.55)));d.roundedRect(B+3.5,B+3.5,bw,4.2,2.1,2.1,'F');
-  d.setTextColor(0,0,0);d.text(lbl,B+3.5+bw/2,B+6.5,{align:'center'});
+  d.setFillColor(...k.map(v=>Math.round(v+(255-v)*.55)));d.roundedRect(X+3.5,Y+3.5,bw,4.2,2.1,2.1,'F');
+  d.setTextColor(0,0,0);d.text(lbl,X+3.5+bw/2,Y+6.5,{align:'center'});
   d.setFont('helvetica','normal');d.setFontSize(10.5);
-  d.text(d.splitTextToSize(c.artist,W-8),cx,B+H*.27,{align:'center'});
-  d.setFont('helvetica','bold');d.setFontSize(34);d.text(String(c.year),cx,B+H/2+4.5,{align:'center'});
+  d.text(d.splitTextToSize(c.artist,W-8),cx,Y+H*.27,{align:'center'});
+  d.setFont('helvetica','bold');d.setFontSize(34);d.text(String(c.year),cx,Y+H/2+4.5,{align:'center'});
   d.setFont('helvetica','italic');d.setFontSize(10.5);
-  d.text(d.splitTextToSize(c.title,W-8),cx,B+H*.68,{align:'center'});
+  d.text(d.splitTextToSize(c.title,W-8),cx,Y+H*.68,{align:'center'});
+}
+// A4-Bögen zum Selberdrucken: 9 Karten pro Seite (3×3) mit Schnittmarken.
+// Seite 1 = Vorderseiten, Seite 2 = Rückseiten (zeilenweise gespiegelt für beidseitigen Druck über die lange Kante), usw.
+function sheets(){
+  if(!CARDS.length)return show('Erst „Karten erzeugen“ drücken.');
+  const {jsPDF}=window.jspdf,d=new jsPDF({unit:'mm',format:'a4',orientation:'portrait'});
+  const CW=W+2*BLEED,CH=H+2*BLEED,mx=(210-3*CW)/2,my=(297-3*CH)/2;
+  const marks=()=>{
+    d.setDrawColor(0,0,0);d.setLineWidth(.15);
+    for(let k=0;k<3;k++){
+      for(const x of [mx+k*CW+BLEED,mx+k*CW+BLEED+W]){d.line(x,my-6,x,my-1.5);d.line(x,my+3*CH+1.5,x,my+3*CH+6)}
+      for(const y of [my+k*CH+BLEED,my+k*CH+BLEED+H]){d.line(mx-6,y,mx-1.5,y);d.line(mx+3*CW+1.5,y,mx+3*CW+6,y)}
+    }
+  };
+  for(let i=0;i<CARDS.length;i+=9){
+    if(i)d.addPage('a4','portrait');
+    const g=CARDS.slice(i,i+9);
+    g.forEach((c,j)=>drawFront(d,c,mx+(j%3)*CW,my+Math.floor(j/3)*CH));marks();
+    d.addPage('a4','portrait');
+    g.forEach((c,j)=>drawBack(d,c,mx+(2-j%3)*CW,my+Math.floor(j/3)*CH));marks();
+  }
+  d.save('sister-hitster-a4-boegen.pdf');
 }
 // side: 'front' = nur Vorderseiten, 'back' = nur Rückseiten, 'both' = abwechselnd Vorder-/Rückseite (für die Druckerei)
 function pdf(side){
