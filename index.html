@@ -409,10 +409,15 @@ function modeSwitch(){
   $('conn').innerHTML='';
   for(const [m,label] of [['clip','30 Sek.'],['spotify','Ganzes Lied <small>Spotify</small>']]){
     const b=document.createElement('button');b.innerHTML=label;b.className=WANT()===m?'on':'';
-    b.onclick=()=>{localStorage.mode=m;modeSwitch();
-      if(m==='spotify'&&!localStorage.r)return needLogin();
+    b.onclick=()=>{if(WANT()===m)return;localStorage.mode=m;modeSwitch();unlockAudio();
+      if(m==='spotify'&&!localStorage.r){CLIP.pause();setDisc('spin',false);paused=true;return needLogin()}
       show('');
-      actions(current?['ctrl','scan']:['scan'])};
+      if(!current)return actions(['scan']);
+      // gleiche Karte im neuen Modus weiterspielen
+      if(m==='spotify')CLIP.pause();
+      else if(MODE==='spotify')api('/me/player/pause'+(DEV?'?device_id='+DEV:''),'PUT').catch(()=>{});
+      setDisc('spin',false);paused=true;
+      playCard(current).catch(show)};
     $('conn').append(b)}
   // Spotify-Anmeldung: nur sichtbar, wenn "Ganzes Lied" gewählt ist
   const sp=$('spot');sp.innerHTML='';
@@ -606,7 +611,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v18';
+const VERSION='v19';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?u='+Date.now())}}).catch(()=>{});
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
