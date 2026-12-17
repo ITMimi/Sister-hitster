@@ -37,6 +37,9 @@ a.btn{display:inline-block;text-decoration:none;font-weight:700;padding:14px 18p
 #spot{font-size:.82rem;color:#c9c3e6;min-height:1.1em;margin-top:-4px}
 #spot b{color:#1ed760}#spot button{margin:0;background:none;border:0;color:#fff;text-decoration:underline;font-size:.82rem;padding:2px 4px;cursor:pointer;font-weight:700}
 #conn button.on{background:#fff;color:#1d1148}
+#where:empty{display:none}#where{background:rgba(255,255,255,.08);border-radius:18px;padding:6px 12px 10px;max-width:340px;font-size:.9rem;margin-top:-6px}
+#where p{margin:6px 0;color:#c9c3e6}#where button{background:rgba(255,255,255,.12);color:#fff;padding:9px 14px;font-size:.9rem;margin:4px}#where button.on{background:#ffd23f;color:#1d1148}
+#where .small{font-size:.8rem}#where button.link{background:none;padding:2px;margin:0;text-decoration:underline;font-size:.8rem}
 #conn small{font-weight:600;opacity:.75}
 .scanTile{width:100%;max-width:360px;min-height:92px;border-radius:22px;font-size:1.4rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin:0}
 .scanTile .ico{font-size:2.4rem;line-height:1}
@@ -67,11 +70,10 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 <div id="game">
   <div class="logo1">SISTER <span>HITSTER</span></div>
   <p class="tag">Scannen · Raten · Umdrehen</p>
-  <div id="conn"></div><div id="spot"></div>
+  <div id="conn"></div><div id="spot"></div><div id="where"></div>
   <button class="vinyl" id="disc" onclick="mainAction()" aria-label="Abspielen / Pause"><div class="grooves"></div><div class="label"><span id="discIco" class="ico play"></span></div></button>
   <p id="status"></p><div id="toast">♪ Neues Lied läuft!</div>
   <div class="row" id="actions"></div>
-  <a class="btn" id="openSpotify" href="spotify:" style="display:none">Spotify-App öffnen</a>
   <div id="scanner"><video id="v" playsinline muted></video><div class="frame"></div><p class="hint">Halte den QR-Code der Karte in den Rahmen</p><button class="close" onclick="stopScan()">Abbrechen</button></div>
   <pre id="dlog" style="display:none;white-space:pre-wrap;font-size:11px;text-align:left;background:#0005;border-radius:12px;padding:10px;max-height:40svh;overflow:auto;user-select:text"></pre>
   <details class="rules"><summary>So geht's</summary>
@@ -79,8 +81,8 @@ textarea{width:100%;box-sizing:border-box;height:220px}
     2. Raten: Wann kam das Lied raus? Leg die Karte an die richtige Stelle in deiner Zeitleiste.<br>
     3. Umdrehen: Hinten stehen Jahr, Interpret und Titel. Richtig gelegt? Dann darfst du die Karte behalten.<br>
     Wer zuerst 10 Karten in seiner Zeitleiste hat, gewinnt.</p>
-    <p>Einmalig nötig: mit Spotify Premium anmelden. Die Spotify-App muss auf dem Handy geöffnet sein.</p>
-    <p>Tipp fürs iPhone: Bei „Ganzes Lied“ nicht pausieren, sondern das Lied laufen lassen und gleich die nächste Karte scannen. Nach einer Pause will das iPhone, dass Spotify kurz geöffnet wird.</p>
+    <p>Ganzes Lied: einmal mit Spotify Premium anmelden. Oben bei „Musik auf“ wählst du, wo es läuft: auf diesem Handy oder z. B. auf dem Laptop oder einer Box mit Spotify.</p>
+    <p>Beim ersten Lied fragt die Seite evtl. „Ganzes Lied starten“: Spotify öffnet sich kurz und spielt Stille (kein Titel zu sehen). Einfach zurückwechseln, dann läuft das Lied. Danach geht alles von hier aus.</p>
   </details>
 </div>
 <details id="admin"><summary title="Karten bearbeiten und drucken">+</summary>
@@ -222,7 +224,7 @@ const T0=Date.now();
 function dlog(t){if(localStorage.debug!=='1')return;const el=$('dlog');if(!el)return;el.style.display='';
   el.textContent+=((Date.now()-T0)/1000).toFixed(1)+'s '+t+'\n';el.scrollTop=1e6}
 function show(e,isErr){if(e&&/^(AbortError|NotAllowedError|NotSupportedError)$/.test(e.name))e='Tippe auf die Platte, dann geht es los.';const t=e&&e.message||e;const st=$('status');st.textContent=t;st.classList.toggle('err',!!(isErr||e instanceof Error));$('msg').textContent=t;
-  $('openSpotify').style.display=/Spotify-App/.test(t)?'':'none';if(e instanceof Error)setDisc('spin',false)}
+  if(e instanceof Error)setDisc('spin',false)}
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
 const qr=c=>SITE+'?c='+c.n;
 const DECADE={1950:'#ff9ecb',1960:'#ffa25c',1970:'#9be36d',1980:'#ffd23f',1990:'#ff7aa2',2000:'#6ee7d8',2010:'#b9a2ff',2020:'#7cc4ff'};
@@ -274,49 +276,79 @@ async function api(path,method='GET',body,tries=0){
   const t=await r.text();
   try{return JSON.parse(t)}catch{return{}}
 }
-// Abspielen: immer auf einem Handy, nicht auf einem Laptop, der zufällig gerade Spotify offen hat.
-let lastUri='',DEV='',SEEN='',PLAYSEQ=0;
+// ===== Ganzes Lied über Spotify =====
+// iPhone-Regel: Spotify startet ein Lied aus dem Hintergrund nur, wenn es gerade schon etwas spielt.
+// Darum hört Spotify nie ganz auf: nach jedem Lied und bei „Pause“ läuft ein stummes Stück (10 Minuten Stille).
+// So können nächste Karte, „Weiter“, „Von vorn“ und ±10 jederzeit von dieser Seite aus starten.
+const SILENCE_ISRC=['QZTAX2449588','TCAIF2442726']; // „10 Minutes of Silence“ – geprüft: wirklich stumm
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-// Prüfen, ob Spotify wirklich spielt (Spotify sagt manchmal "ok", obwohl das Handy noch schläft)
-async function isPlayingOn(id,uri){
-  for(let i=0;i<4;i++){await sleep(700);
-    const st=await api('/me/player').catch(()=>({}));
-    if(st&&st.is_playing&&st.device&&st.device.id===id&&(!uri||st.item&&st.item.uri===uri))return true}
-  return false}
-async function play(uri,forceId,tries=1){
-  lastUri=uri;let devices=[],d;const seq=++PLAYSEQ;
-  for(let a=0;a<tries;a++){
-    if(a)await sleep(1500);
-    if(seq!==PLAYSEQ)return 'stale'; // inzwischen neue Karte oder neuer Versuch
-    ({devices=[]}=await api('/me/player/devices'));
-    SEEN=devices.length?devices.map(x=>x.name+(x.is_active?' (aktiv)':'')).join(', '):'kein Gerät';
-    const phones=devices.filter(x=>x.type==='Smartphone');
-    d=forceId?devices.find(x=>x.id===forceId):(phones.find(x=>x.is_active)||phones[0]);
-    if(d&&d.type==='Smartphone'){localStorage.phone=d.id;localStorage.phoneName=d.name}
-    const id=d?d.id:(!forceId&&localStorage.phone)||''; // nicht in der Liste: gemerktes Handy trotzdem versuchen
-    if(!id)continue;
-    if(!CLIP.paused){CLIP.pause();setDisc('spin',false);await sleep(500)} // sonst bleibt Spotify auf dem iPhone stumm
-    try{await api('/me/player/play?device_id='+id,'PUT',{uris:[uri]})}catch(e){if(!/aktives Gerät/.test(e.message))throw e;continue}
-    if(await isPlayingOn(id,uri)){
-      if(seq!==PLAYSEQ)return 'stale';
-      DEV=id;MODE='spotify';CLIP.pause();WAKE=0;dlog('→ läuft auf Spotify');
-      $('toast').textContent='♪ Ganzes Lied · '+(d&&d.name||localStorage.phoneName||'Handy');$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500);
-      setDisc('spin',true);paused=false;show('');actions(['ctrl','scan']);
-      return true}
-  }
-  d=null;dlog('→ Spotify spielt nicht, nehme 30 Sek.');
-  if(curSong)return 'nophone';
-  if(!d){
-    const other=devices.find(x=>x.is_active)||devices[0];
-    show('Spotify findet dieses Handy noch nicht. Öffne die Spotify-App, starte dort kurz irgendein Lied, komm zurück und tippe auf die Platte. Tipp: Spotify auf dem Laptop ganz schließen.',true);
-    $('openSpotify').style.display='';
-    if(other)BTN.other=['Stattdessen auf „'+other.name+'“ abspielen',()=>play(uri,other.id).catch(show)];
-    actions(other?['scan','other']:['scan']);
-    return;
-  }
-}
+let DEV='',DEVNAME='',SEQ=0,songUri='',saved=null,endTimer=0,shuffled='';
+async function silenceUri(){
+  if(localStorage.sil)return localStorage.sil;
+  for(const i of SILENCE_ISRC){
+    const j=await api('/search?type=track&limit=5&q='+encodeURIComponent('isrc:'+i)).catch(()=>({}));
+    const t=(j.tracks&&j.tracks.items||[]).find(x=>x&&x.uri&&x.duration_ms>=300000);
+    if(t)return localStorage.sil=t.uri}
+  return ''}
+// Lied + danach 2 Stunden Stille (damit Spotify nach dem Lied weiter „spielt“)
+async function queue(uri){const s=await silenceUri();return uri?(s?[uri,...Array(11).fill(s)]:[uri]):Array(12).fill(s)}
+// Wo läuft die Musik? '' = auf diesem Handy, sonst die ID eines anderen Spotify-Geräts (Laptop, Box …)
+const WHERE=()=>localStorage.where||'';
+async function pickDevice(){
+  const {devices=[]}=await api('/me/player/devices');
+  if(WHERE()){
+    const d=devices.find(x=>x.id===WHERE())||devices.find(x=>x.name===localStorage.whereName);
+    return d||{id:'',name:localStorage.whereName||'anderes Gerät'}}
+  const ph=devices.filter(x=>x.type==='Smartphone');
+  const d=ph.find(x=>x.is_active)||ph.find(x=>x.id===localStorage.phone)||ph[0];
+  if(d){localStorage.phone=d.id;localStorage.phoneName=d.name;return d}
+  return {id:localStorage.phone||'',name:localStorage.phoneName||'Handy'}} // nicht in der Liste: gemerktes Handy trotzdem versuchen
+// Befehl schicken und prüfen, ob es wirklich läuft (Spotify sagt manchmal „ok“ und bleibt stumm)
+async function start(id,uris,pos,want){
+  if(shuffled!==id)await api('/me/player/shuffle?state=false&device_id='+id,'PUT').then(()=>shuffled=id,()=>{});
+  await api('/me/player/play?device_id='+id,'PUT',{uris,position_ms:Math.round(pos||0)}).catch(e=>{if(!asleep(e))throw e});
+  let last=-1;
+  for(let i=0;i<6;i++){await sleep(i?600:400);
+    const st=await api('/me/player').catch(()=>null);
+    if(st&&st.is_playing&&st.device&&st.device.id===id&&st.item&&st.item.uri===want){
+      if(last>=0&&st.progress_ms>last)return st; last=st.progress_ms}}
+  return null}
+// Ganzes Lied abspielen. Antwort: true, 'asleep' (Gerät schläft/fehlt) oder 'stale' (inzwischen neue Karte)
+async function playSong(uri,pos=0){
+  const seq=++SEQ;clearTimeout(endTimer);
+  const d=await pickDevice();
+  if(seq!==SEQ)return 'stale';
+  if(!d.id){DEVNAME=d.name;return 'asleep'}
+  if(!CLIP.paused){CLIP.pause();setDisc('spin',false);await sleep(300)} // sonst bleibt Spotify auf dem iPhone stumm
+  const st=await start(d.id,await queue(uri),pos,uri);
+  if(seq!==SEQ)return 'stale';
+  if(!st){DEVNAME=d.name;dlog('→ Spotify spielt nicht');return 'asleep'}
+  DEV=d.id;DEVNAME=d.name;songUri=uri;saved=null;MODE='spotify';WAKE=null;CLIP.pause();dlog('→ läuft auf '+d.name);
+  setDisc('spin',true);paused=false;show('');actions(['ctrl','scan']);
+  watchEnd(st);
+  return true}
+// Wenn das Lied zu Ende ist, läuft die Stille: Platte anhalten, ▶ spielt das Lied dann nochmal von vorn
+function watchEnd(st){clearTimeout(endTimer);if(!st||!st.item)return;
+  endTimer=setTimeout(async()=>{const s=await api('/me/player').catch(()=>null);
+    if(MODE!=='spotify'||paused)return;
+    if(s&&s.item&&s.item.uri===songUri&&s.is_playing)return watchEnd(s);
+    saved={uri:songUri,pos:0};paused=true;setDisc('spin',false)},Math.max(2000,st.item.duration_ms-st.progress_ms+1500))}
+// „Pause“ = auf Stille umschalten (echte Pause würde das iPhone-Spotify einschlafen lassen)
+async function spPause(){
+  ++SEQ;clearTimeout(endTimer);setDisc('spin',false);paused=true;
+  const st=await api('/me/player').catch(()=>null);
+  if(!saved)saved={uri:songUri,pos:st&&st.item&&st.item.uri===songUri?st.progress_ms:0};
+  if(!DEV)return;
+  const s=await silenceUri();
+  await (s?api('/me/player/play?device_id='+DEV,'PUT',{uris:Array(12).fill(s)}):api('/me/player/pause?device_id='+DEV,'PUT')).catch(()=>{})}
+async function spResume(pos){
+  const uri=saved&&saved.uri||songUri;if(!uri)return current&&playCard(current);
+  if(pos==null)pos=saved?saved.pos:0;
+  show('');setDisc('spin',true);
+  const r=await playSong(uri,pos);
+  if(r==='asleep'){setDisc('spin',false);saved={uri,pos};askWake({uri,pos})}}
 // Ersatz: 30-Sekunden-Ausschnitt von Deezer, spielt direkt hier im Browser (ohne Spotify)
-let MODE='spotify',curSong=null,unlocked=false;
+let MODE='clip',curSong=null,unlocked=false;
 const CLIP=new Audio();CLIP.preload='auto';
 async function clipPlay(){try{await CLIP.play()}catch(e){if(e.name!=='AbortError')throw e;await new Promise(r=>setTimeout(r,300));CLIP.load();await CLIP.play()}}
 CLIP.onended=()=>{setDisc('spin',false);paused=true;CLIP.currentTime=0};
@@ -381,45 +413,67 @@ async function findTrack(s){
   if(!best)throw Error('Den Song von Karte '+s.n+' finde ich auf Spotify gerade nicht. Nächste Karte!');
   return localStorage[key]=best.id;
 }
-async function playCard(n,tries=1){
-  dlog('Karte '+n+' · Modus '+WANT()+' · Versuche '+tries);
-  if(tries===1)WAKE=0; // neue Karte: altes „Spotify wecken“ vergessen
+async function playCard(n){
+  dlog('Karte '+n+' · Modus '+WANT()+' · Gerät '+(WHERE()?localStorage.whereName:'dieses Handy'));
+  WAKE=null;
   const s=songs()[n-1];
   if(!s)return show('Karte '+n+' gibt es nicht.');
   current=n;setDisc('num',n);
-  curSong=s;
+  curSong=s;saved=null;
   if(WANT()==='clip')return playClip(s);
   if(!localStorage.r){sessionStorage.card=n;return needLogin()}
   show('Karte '+n+' wird geladen …');
-  let r;
-  try{r=await play('spotify:track:'+(s.id||await findTrack(s)),'',tries)}catch(e){r=e}
-  if(r==='stale')return;
-  if(r!==true){await playClip(s).catch(e=>{throw r instanceof Error?r:e});
-    if(r instanceof Error)return show('Ganzes Lied ging nicht ('+r.message+') Solange läuft der 30-Sek.-Ausschnitt.');
-    askWake({n},'Spotify schläft gerade. Solange läuft der 30-Sek.-Ausschnitt.')}
+  let r,uri='';
+  try{uri='spotify:track:'+(s.id||await findTrack(s));r=await playSong(uri)}catch(e){r=e}
+  if(r===true||r==='stale')return;
+  dlog('→ kein ganzes Lied ('+(r&&r.message||r)+'), nehme 30 Sek.');
+  if(MODE==='spotify'&&DEV&&r!=='asleep')spPause().catch(()=>{}); // altes Lied auf Spotify nicht weiterlaufen lassen
+  ++SEQ;songUri='';
+  await playClip(s);
+  if(r==='asleep')return askWake({uri,pos:0,clip:true});
+  // Nicht freigeschaltet, kein Premium o. Ä.: einfach beim 30-Sek.-Ausschnitt bleiben, ohne Fehlermeldung
+  if(/anmelden/.test(r&&r.message||'')){show('Spotify-Anmeldung abgelaufen. Solange läuft der 30-Sek.-Ausschnitt.');actions(['ctrl','login','scan'])}
 }
-// iPhone: Spotify darf ein Lied nur starten, wenn die Spotify-App vorne ist (oder schon spielt).
-// Darum: „Spotify wecken“ öffnet Spotify, und genau dann (Seite im Hintergrund) schicken wir den Befehl.
-let WAKE=0,WAKERUN=false;
-function askWake(w,msg){WAKE=w;show(msg);BTN.wake=['Spotify wecken',()=>{location.href='spotify:'}];actions(['wake','ctrl','scan'])}
-async function resumeSpotify(tries){
-  const seq=++PLAYSEQ;
-  for(let a=0;a<tries;a++){
-    if(a)await sleep(1000);
-    if(seq!==PLAYSEQ)return 'stale';
-    try{await api('/me/player/play'+(DEV?'?device_id='+DEV:''),'PUT')}catch(e){}
-    if(await isPlayingOn(DEV,'')){if(seq!==PLAYSEQ)return 'stale';WAKE=0;setDisc('spin',true);paused=false;show('');actions(['ctrl','scan']);return true}
+async function playUri(uri){ // alte Karten mit Spotify-Link im QR-Code
+  if(!localStorage.r)return needLogin();
+  show('Lied wird geladen …');saved=null;
+  const r=await playSong(uri);
+  if(r==='asleep')askWake({uri,pos:0})}
+// Spotify ist aus (iPhone: App geschlossen oder schon lange still).
+// Handy: „Spotify einschalten“ öffnet Spotify kurz; genau dann startet diese Seite dort die Stille (kein Titel zu sehen).
+// Zurück auf dieser Seite wird von der Stille auf das Lied umgeschaltet – das klappt aus dem Hintergrund.
+let WAKE=null,WAKING=null;
+function askWake(w){
+  WAKE=w;const pre=w.clip?' Solange läuft der 30-Sek.-Ausschnitt.':'';
+  if(WHERE()){
+    show('„'+DEVNAME+'“ antwortet nicht. Öffne dort Spotify und tippe dann auf „Nochmal versuchen“.'+pre);
+    BTN.wake=['Nochmal versuchen',()=>{show('Ganzes Lied wird gestartet …');spResume(w.pos)}];
+  }else{
+    show('Spotify schläft noch.'+pre+' Tippe auf „Ganzes Lied starten“: Spotify geht kurz auf und spielt nur Stille. Dann zurück hierher, das Lied startet von allein.');
+    BTN.wake=['Ganzes Lied starten',()=>{if(!WAKE)return;WAKE.armed=true;CLIP.pause();setDisc('spin',false);location.href='spotify:'}];
   }
+  saved={uri:w.uri,pos:w.pos};
+  actions(['wake','ctrl','scan'])}
+async function wakeSilence(){ // läuft, während Spotify vorne ist (diese Seite im Hintergrund)
+  const s=await silenceUri();
+  for(let i=0;i<12&&WAKE;i++){
+    if(i)await sleep(700);
+    try{const d=await pickDevice();if(!d.id)continue;
+      if(await start(d.id,s?Array(12).fill(s):[WAKE.uri],0,s||WAKE.uri)){dlog('→ Stille läuft');return true}}catch(e){dlog('wecken: '+e.message)}}
   return false}
-async function wakeRun(){
-  if(WAKERUN||!WAKE||WANT()!=='spotify')return;
-  WAKERUN=true;const w=WAKE;
-  try{if(w.resume){if(await resumeSpotify(10)===false)askWake(w,'Zum Weiterspielen kurz Spotify öffnen.')}else await playCard(w.n,10)}
-  catch(e){show(e)}finally{WAKERUN=false}}
+async function finishWake(){
+  const w=WAKE;if(!w)return;
+  show('Ganzes Lied wird gestartet …');
+  await WAKING;
+  if(WAKE!==w)return; // inzwischen neue Karte
+  const r=await playSong(w.uri,w.pos).catch(e=>e);
+  if(r===true||r==='stale')return;
+  dlog('→ wecken hat nicht gereicht ('+(r&&r.message||r)+')');
+  askWake({...w,armed:false,clip:false})}
 document.addEventListener('visibilitychange',()=>{dlog('Seite '+document.visibilityState);
-  if(!WAKE||WANT()!=='spotify')return;
-  if(document.visibilityState==='visible'&&!WAKERUN)show('Spotify wird gestartet …');
-  wakeRun()});
+  if(!WAKE||!WAKE.armed||WANT()!=='spotify')return;
+  if(document.visibilityState==='hidden'){if(!WAKING)WAKING=wakeSilence().finally(()=>{WAKING=null})}
+  else{WAKE.armed=false;finishWake()}});
 // Spiel-Bildschirm
 let current=0,paused=false;
 function setDisc(what,v){
@@ -427,12 +481,11 @@ function setDisc(what,v){
   $('discIco').className='ico '+($('disc').classList.contains('spin')?'pause':'play');
 }
 const asleep=e=>/aktives Gerät/.test(e&&e.message||'');
-const again=e=>{if(asleep(e)&&current)return askWake({n:current},'Zum Weiterspielen kurz Spotify öffnen.');show(e)};
 const BTN={
   scan:['Nächste Karte scannen',()=>{unlockAudio();scan()}],
-  pause:['Pause',()=>MODE==='clip'?(CLIP.pause(),setDisc('spin',false),paused=true):api('/me/player/pause'+(DEV?'?device_id='+DEV:''),'PUT').catch(e=>{if(!/aktives Gerät/.test(e.message))throw e}).then(()=>{setDisc('spin',false);paused=true;show('')}).catch(show)],
-  resume:['Weiter',()=>MODE==='clip'?clipPlay().then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show):resumeSpotify(1).then(ok=>{if(ok===false)askWake({n:current,resume:true},'Zum Weiterspielen kurz Spotify öffnen.')}).catch(again)],
-  restart:['Von vorn',()=>MODE==='clip'?(CLIP.currentTime=0,BTN.resume[1]()):api('/me/player/seek?position_ms=0'+(DEV?'&device_id='+DEV:''),'PUT').then(()=>{if(paused)return BTN.resume[1]();show('')}).catch(again)],
+  pause:['Pause',()=>MODE==='clip'?(CLIP.pause(),setDisc('spin',false),paused=true):spPause().catch(show)],
+  resume:['Weiter',()=>MODE==='clip'?clipPlay().then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show):spResume().catch(show)],
+  restart:['Von vorn',()=>MODE==='clip'?(CLIP.currentTime=0,BTN.resume[1]()):(paused?spResume(0):api('/me/player/seek?position_ms=0&device_id='+DEV,'PUT').catch(()=>spResume(0))).catch(show)],
   back:['−10 Sek.',()=>jump(-10)],
   fwd:['+10 Sek.',()=>jump(10)],
   login:['Mit Spotify verbinden',()=>login()],
@@ -441,10 +494,13 @@ const BTN={
 async function jump(sec){
   try{
     if(MODE==='clip'){CLIP.currentTime=Math.max(0,Math.min((CLIP.duration||30)-0.5,CLIP.currentTime+sec));return}
+    if(paused||!DEV)return spResume(Math.max(0,(saved?saved.pos:0)+sec*1000));
     const st=await api('/me/player');
-    const pos=Math.max(0,((st&&st.progress_ms)||0)+sec*1000);
-    await api('/me/player/seek?position_ms='+pos+(DEV?'&device_id='+DEV:''),'PUT');
-  }catch(e){again(e)}
+    if(!st||!st.item||st.item.uri!==songUri)return spResume(Math.max(0,sec*1000));
+    const pos=Math.max(0,(st.progress_ms||0)+sec*1000);
+    await api('/me/player/seek?position_ms='+pos+'&device_id='+DEV,'PUT');
+    watchEnd({item:st.item,progress_ms:pos});
+  }catch(e){spResume().catch(show)}
 }
 function actions(keys){$('actions').innerHTML='';keys.forEach(k=>{
   if(k==='ctrl'){const r=document.createElement('div');r.className='ctrl';
@@ -466,18 +522,36 @@ function modeSwitch(){
       if(!current)return actions(['scan']);
       // gleiche Karte im neuen Modus weiterspielen
       if(m==='spotify')CLIP.pause();
-      else if(MODE==='spotify')api('/me/player/pause'+(DEV?'?device_id='+DEV:''),'PUT').catch(()=>{});
+      else if(MODE==='spotify'){spPause().catch(()=>{});MODE='clip'}
       setDisc('spin',false);paused=true;
       playCard(current).catch(show)};
     $('conn').append(b)}
   // Spotify-Anmeldung: nur sichtbar, wenn "Ganzes Lied" gewählt ist
   const sp=$('spot');sp.innerHTML='';
   if(WANT()==='spotify'){
-    if(localStorage.r){sp.innerHTML='<b>✓</b> Mit Spotify verbunden · ';const o=document.createElement('button');o.textContent='abmelden';
-      o.onclick=()=>{['r','exp','t','v'].forEach(k=>delete localStorage[k]);modeSwitch();needLogin()};sp.append(o)}
+    if(localStorage.r){sp.innerHTML='<b>✓</b> Spotify · Musik auf: ';
+      const w=document.createElement('button');w.textContent=(WHERE()?localStorage.whereName:'diesem Handy')+' ▾';w.onclick=chooseWhere;sp.append(w,' · ');
+      const o=document.createElement('button');o.textContent='abmelden';
+      o.onclick=()=>{['r','exp','t','v'].forEach(k=>delete localStorage[k]);$('where').innerHTML='';modeSwitch();needLogin()};sp.append(o)}
     else{const b=document.createElement('button');b.textContent='Mit Spotify anmelden';b.onclick=login;sp.append(b)}
   }
 }
+// Auswahl: Musik auf diesem Handy oder auf einem anderen Spotify-Gerät (Laptop, Lautsprecher …). Wird gemerkt.
+async function chooseWhere(){
+  const box=$('where');if(box.innerHTML){box.innerHTML='';return}
+  box.textContent='Suche Spotify-Geräte …';
+  let devices=[];try{({devices=[]}=await api('/me/player/devices'))}catch(e){box.textContent=e.message;return}
+  box.innerHTML='<p>Wo soll die Musik laufen?</p>';
+  const opts=[{id:'',name:'Auf diesem Handy'},...devices.filter(d=>d.type!=='Smartphone').map(d=>({id:d.id,name:d.name}))];
+  for(const o of opts){const b=document.createElement('button');b.textContent=o.name;b.className=WHERE()===o.id?'on':'';
+    b.onclick=()=>setWhere(o);box.append(b)}
+  const p=document.createElement('p');p.className='small';p.textContent='Gerät fehlt? Dort Spotify öffnen, dann ';
+  const r=document.createElement('button');r.className='link';r.textContent='nochmal suchen';r.onclick=()=>{box.innerHTML='';chooseWhere()};p.append(r);box.append(p)}
+async function setWhere(o){
+  const pos=!paused&&MODE==='spotify'&&DEV?await api('/me/player').then(st=>st&&st.item&&st.item.uri===songUri?st.progress_ms:0).catch(()=>0):null;
+  if(o.id){localStorage.where=o.id;localStorage.whereName=o.name}else{delete localStorage.where;delete localStorage.whereName}
+  $('where').innerHTML='';modeSwitch();
+  if(pos!=null||WAKE){saved={uri:songUri||WAKE&&WAKE.uri,pos:pos||0};show('Wechsle das Gerät …');spResume().catch(show)}} // läuft gerade ein Lied: dort weiterspielen
 function needLogin(){show('Einmal mit Spotify (Premium) verbinden, dann geht es los.');actions(['login'])}
 function mainAction(){
   unlockAudio();
@@ -518,7 +592,7 @@ async function scan(){
         const m=q&&q.data.match(/(?:spotify:track:|open\.spotify\.com\/(?:intl-[a-z]+\/)?track\/)([A-Za-z0-9]+)/);
         if(c||m){
           stopScan();if(navigator.vibrate)navigator.vibrate(80);
-          (c?playCard(+c[1]):play('spotify:track:'+m[1])).catch(show);return;
+          (c?playCard(+c[1]):playUri('spotify:track:'+m[1])).catch(show);return;
         }
       }
       requestAnimationFrame(tick);
@@ -662,7 +736,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v26';
+const VERSION='v27';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 {const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}
