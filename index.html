@@ -285,6 +285,7 @@ async function api(path,method='GET',body,tries=0){
 // Darum hört Spotify nie ganz auf: nach jedem Lied und bei „Pause“ läuft ein stummes Stück (10 Minuten Stille).
 // So können nächste Karte, „Weiter“, „Von vorn“ und ±10 jederzeit von dieser Seite aus starten.
 const SILENCE_ISRC=['QZTAX2449588','TCAIF2442726']; // „10 Minutes of Silence“ – geprüft: wirklich stumm
+const SIL_N=30; // 30 × 10 Min. Stille = 5 Stunden, so lange bleibt Spotify nach einem Lied wach
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Gleiches Lied? (Spotify tauscht manchmal gegen eine gleichwertige Aufnahme mit anderer Nummer)
 const same=(it,u)=>!!it&&(it.uri===u||!!(it.linked_from&&it.linked_from.uri===u));
@@ -298,8 +299,8 @@ async function silenceUri(){
     const t=(j.tracks&&j.tracks.items||[]).find(x=>x&&x.uri&&x.duration_ms>=300000);
     if(t)return localStorage.sil=t.uri}
   return ''}
-// Lied + danach 2 Stunden Stille (damit Spotify nach dem Lied weiter „spielt“)
-async function queue(uri){const s=await silenceUri();return uri?(s?[uri,...Array(11).fill(s)]:[uri]):Array(12).fill(s)}
+// Lied + danach 5 Stunden Stille (damit Spotify nach dem Lied weiter „spielt“)
+async function queue(uri){const s=await silenceUri();return uri?(s?[uri,...Array(SIL_N-1).fill(s)]:[uri]):Array(SIL_N).fill(s)}
 // Wo läuft die Musik? '' = auf diesem Handy, sonst die ID eines anderen Spotify-Geräts (Laptop, Box …)
 const WHERE=()=>localStorage.where||'';
 async function pickDevice(){
@@ -346,7 +347,7 @@ function watchEnd(st){clearTimeout(endTimer);if(!st||!st.item)return;
     const on=s&&same(s.item,songUri)&&s.is_playing;
     if(on&&s.progress_ms<end-700)return watchEnd(s);
     if(on&&LIMIT){const sil=await silenceUri();if(MODE!=='spotify'||paused)return;
-      await (sil?api('/me/player/play?device_id='+DEV,'PUT',{uris:Array(12).fill(sil)}):api('/me/player/pause?device_id='+DEV,'PUT')).catch(()=>{})}
+      await (sil?api('/me/player/play?device_id='+DEV,'PUT',{uris:Array(SIL_N).fill(sil)}):api('/me/player/pause?device_id='+DEV,'PUT')).catch(()=>{})}
     saved={uri:songUri,pos:0};paused=true;setDisc('spin',false)},Math.max(1000,end-st.progress_ms+(LIMIT?0:1500)))}
 // Spielt Spotify gerade auf dem gewählten Gerät? (dann darf es nicht einschlafen)
 async function spAwake(){
@@ -362,19 +363,20 @@ async function spPause(){
   dlog('Pause bei '+Math.round(saved.pos/1000)+' s');
   if(!DEV)return;
   const s=await silenceUri();
-  await (s?api('/me/player/play?device_id='+DEV,'PUT',{uris:Array(12).fill(s)}):api('/me/player/pause?device_id='+DEV,'PUT')).catch(()=>{})}
+  await (s?api('/me/player/play?device_id='+DEV,'PUT',{uris:Array(SIL_N).fill(s)}):api('/me/player/pause?device_id='+DEV,'PUT')).catch(()=>{})}
 async function spResume(pos){
   const uri=saved&&saved.uri||songUri;if(!uri)return current&&playCard(current);
   if(pos==null)pos=saved?saved.pos:0;
   show('');setDisc('spin',true);
   const r=await playSong(uri,pos,LIMIT);
-  if(r==='asleep'){setDisc('spin',false);saved={uri,pos};askWake({uri,pos})}}
+  if(r==='asleep'){setDisc('spin',false);saved={uri,pos};askWake({uri,pos,limit:LIMIT})}}
 // Ersatz: 30-Sekunden-Ausschnitt von Deezer, spielt direkt hier im Browser (ohne Spotify)
 let MODE='clip',curSong=null,unlocked=false;
 const CLIP=new Audio();CLIP.preload='auto';
 async function clipPlay(){try{await CLIP.play()}catch(e){if(e.name!=='AbortError')throw e;await new Promise(r=>setTimeout(r,300));CLIP.load();await CLIP.play()}}
 CLIP.onended=()=>{setDisc('spin',false);paused=true;CLIP.currentTime=0};
-function unlockAudio(){if(unlocked)return;unlocked=true;if(CLIP.src&&!CLIP.src.startsWith('data:'))return; // schon ein Lied geladen: nicht überschreiben
+// Mit Spotify-Anmeldung nie: schon ein stummer Ton im Browser hält auf dem iPhone Spotify an (danach schläft es)
+function unlockAudio(){if(unlocked||localStorage.r)return;unlocked=true;if(CLIP.src&&!CLIP.src.startsWith('data:'))return; // schon ein Lied geladen: nicht überschreiben
   CLIP.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';CLIP.play().catch(()=>{})}
 function jsonp(url){return new Promise((res,rej)=>{const cb='dz'+Math.random().toString(36).slice(2),el=document.createElement('script');
   const t=setTimeout(()=>{clean();rej(Error('Deezer antwortet nicht.'))},8000);
@@ -475,7 +477,7 @@ async function playUri(uri){ // alte Karten mit Spotify-Link im QR-Code
 // Zurück auf dieser Seite wird von der Stille auf das Lied umgeschaltet – das klappt aus dem Hintergrund.
 let WAKE=null,WAKING=null;
 function askWake(w){
-  WAKE=w;const pre=w.clip?' Solange läuft der 30-Sek.-Ausschnitt.':'';
+  WAKE=w;const pre=!w.clip?'':CLIP.paused?' Bis dahin: Platte antippen für den 30-Sek.-Ausschnitt.':' Solange läuft der 30-Sek.-Ausschnitt.';
   if(WHERE()){
     show('„'+DEVNAME+'“ antwortet nicht. Öffne dort Spotify und tippe dann auf „Nochmal versuchen“.'+pre);
     BTN.wake=['Nochmal versuchen',()=>{show('Ganzes Lied wird gestartet …');spResume(w.pos)}];
@@ -490,14 +492,14 @@ async function wakeSilence(){ // läuft, während Spotify vorne ist (diese Seite
   for(let i=0;i<12&&WAKE;i++){
     if(i)await sleep(700);
     try{const d=await pickDevice();if(!d.id)continue;
-      if(await start(d.id,s?Array(12).fill(s):[WAKE.uri],0,s||WAKE.uri)){dlog('→ Stille läuft');return true}}catch(e){dlog('wecken: '+e.message)}}
+      if(await start(d.id,s?Array(SIL_N).fill(s):[WAKE.uri],0,s||WAKE.uri)){dlog('→ Stille läuft');return true}}catch(e){dlog('wecken: '+e.message)}}
   return false}
 async function finishWake(){
   const w=WAKE;if(!w)return;
   show('Ganzes Lied wird gestartet …');
   await WAKING;
   if(WAKE!==w)return; // inzwischen neue Karte
-  const r=await playSong(w.uri,w.pos).catch(e=>e);
+  const r=await playSong(w.uri,w.pos,w.limit||0).catch(e=>e);
   if(r===true||r==='stale')return;
   dlog('→ wecken hat nicht gereicht ('+(r&&r.message||r)+')');
   askWake({...w,armed:false,clip:false})}
@@ -778,7 +780,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v29';
+const VERSION='v30';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 {const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}
