@@ -21,7 +21,11 @@ body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:16px;backgr
 .ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
 a.btn{display:inline-block;text-decoration:none;font-weight:700;padding:14px 18px;border-radius:99px;background:#1ed760;color:#000}
 .rules{text-align:left;color:#d9d4f2;max-width:360px;font-size:.95rem}.rules summary{cursor:pointer;text-align:center;color:#c9c3e6}
-#admin{max-width:900px;margin:40px auto 0;opacity:.8}#admin>summary{color:#8f86c2;font-size:.85rem;cursor:pointer;text-align:center}
+#admin{max-width:900px;margin:40px auto 0}#admin>summary{list-style:none;position:fixed;right:14px;bottom:14px;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.08);color:#8f86c2;font-size:22px;line-height:34px;text-align:center;cursor:pointer}
+#admin>summary::-webkit-details-marker{display:none}
+#conn{font-size:.85rem;color:#1ed760;font-weight:700;min-height:1.2em}
+.scanTile{width:100%;max-width:360px;min-height:120px;border-radius:24px;font-size:1.5rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin:0}
+.scanTile .ico{font-size:2.4rem;line-height:1}
 h1{font-size:2.2rem;margin:.2em 0}
 button{font:inherit;font-weight:700;padding:14px 18px;margin:4px 4px 4px 0;border:0;border-radius:99px;background:#ffd23f;color:#1d1148}
 textarea{width:100%;box-sizing:border-box;height:220px}
@@ -44,7 +48,8 @@ video{width:100%;max-width:420px;border-radius:16px;display:none}
 <div id="game">
   <div class="logo1">SISTER <span>HITSTER</span></div>
   <p class="tag">Scannen · Raten · Umdrehen</p>
-  <button class="vinyl" id="disc" onclick="mainAction()" aria-label="Abspielen"><div class="label"><b id="discNum">▶</b><small id="discTxt">Karte scannen</small></div></button>
+  <div id="conn"></div>
+  <button class="vinyl" id="disc" onclick="mainAction()" aria-label="Abspielen"><div class="label"><b id="discNum">♪</b><small id="discTxt">bereit</small></div></button>
   <p id="status"></p>
   <div class="row" id="actions"></div>
   <a class="btn" id="openSpotify" href="spotify:" style="display:none">Spotify-App öffnen</a>
@@ -57,7 +62,7 @@ video{width:100%;max-width:420px;border-radius:16px;display:none}
     <p>Einmalig nötig: mit Spotify Premium anmelden. Die Spotify-App muss auf dem Handy geöffnet sein.</p>
   </details>
 </div>
-<details id="admin"><summary>Karten bearbeiten und drucken</summary>
+<details id="admin"><summary title="Karten bearbeiten und drucken">+</summary>
 <p id="msg"></p>
 
 <p>Eine Zeile pro Song: Jahr;Interpret;Titel;Spotify-ID. Die Spotify-ID braucht die Seite nur zum Abspielen, sie steht nicht im QR-Code. Die Zeilennummer ist die Kartennummer: Reihenfolge nicht ändern, keine Leerzeilen, neue Songs nur unten anhängen.</p>
@@ -243,8 +248,8 @@ async function play(uri){
   const d=devices.find(x=>x.is_active)||devices.find(x=>x.type==='Smartphone')||devices[0];
   if(!d)throw Error('Öffne kurz die Spotify-App (einfach starten), komm hierher zurück und tippe auf die Platte.');
   await api('/me/player/play?device_id='+d.id,'PUT',{uris:[uri]});
-  setDisc('spin',true);
-  show('Läuft! Wann kam das Lied raus?');
+  setDisc('spin',true);paused=false;
+  show('Läuft! Wann kam das Lied raus? (Tippen auf die Platte = Pause)');
 }
 // Song auf Spotify suchen (wenn keine ID gespeichert ist). Ergebnis wird im Browser gemerkt.
 const BAD=/\b(live|karaoke|instrumental|remix|mix|cover|acoustic|akustik|edit|version|remaster(ed)?|sped up|slowed)\b/i;
@@ -280,30 +285,35 @@ async function playCard(n){
   if(!localStorage.r){sessionStorage.card=n;return needLogin()}
   show('Karte '+n+' wird geladen …');
   await play('spotify:track:'+(s.id||await findTrack(s)));
-  actions(['pause','scan']);
+  actions(['scan']);
 }
 // Spiel-Bildschirm
 let current=0,paused=false;
 function setDisc(what,v){
   if(what==='spin')$('disc').classList.toggle('spin',v);
-  if(what==='num'){$('discNum').textContent=v||'▶';$('discTxt').textContent=v?'Karte':'Karte scannen'}
+  if(what==='num'){$('discNum').textContent=v||'♪';$('discTxt').textContent=v?'Karte':'bereit'}
 }
 const BTN={
   scan:['Nächste Karte scannen',()=>scan()],
-  pause:['Pause',()=>api('/me/player/pause','PUT').then(()=>{setDisc('spin',false);paused=true;show('Pause. Tippe auf die Platte zum Weiterhören.')}).catch(show)],
+  pause:['Pause',()=>api('/me/player/pause','PUT').then(()=>{setDisc('spin',false);paused=true;show('Pause. Tippe nochmal auf die Platte, dann geht es weiter.')}).catch(show)],
   login:['Mit Spotify verbinden',()=>login()],
 };
-function actions(keys){$('actions').innerHTML='';keys.forEach((k,i)=>{const b=document.createElement('button');b.textContent=BTN[k][0];if(i)b.className='ghost';else b.classList.add('big');b.onclick=BTN[k][1];$('actions').append(b)})}
+function actions(keys){$('actions').innerHTML='';keys.forEach(k=>{const b=document.createElement('button');b.onclick=BTN[k][1];
+  if(k==='scan'){b.className='scanTile';b.innerHTML='<span class="ico">📷</span>'+(current?'Nächste Karte scannen':'Karte scannen')}else{b.textContent=BTN[k][0];b.className='big'}
+  $('actions').append(b)});
+  $('conn').textContent=localStorage.r?'✓ Mit Spotify verbunden':''}
 function needLogin(){show('Einmal mit Spotify (Premium) verbinden, dann geht es los.');actions(['login'])}
 function mainAction(){
   if(!localStorage.r)return needLogin();
+  if($('disc').classList.contains('spin'))return BTN.pause[1]();
   if(paused&&current){paused=false;return api('/me/player/play','PUT').then(()=>{setDisc('spin',true);show('Läuft! Wann kam das Lied raus?')}).catch(show)}
   if(current)return playCard(current).catch(show);
   scan();
 }
 function offer(n){
   delete sessionStorage.card;
-  if(!n){setDisc('num',0);if(!localStorage.r)return needLogin();show('Halte die Handy-Kamera auf eine Karte oder tippe auf die Platte.');return actions(['scan'])}
+  $('conn').textContent=localStorage.r?'✓ Mit Spotify verbunden':'';
+  if(!n){setDisc('num',0);if(!localStorage.r)return needLogin();show('Bereit! Scanne die erste Karte.');return actions(['scan'])}
   playCard(+n).catch(e=>{show(e);setDisc('num',n);actions(['scan'])});
 }
 let stream;
