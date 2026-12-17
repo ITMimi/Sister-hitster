@@ -17,7 +17,7 @@ body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:16px;backgr
 .vinyl.spin .grooves{animation:spin 2.4s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 .ico.play{width:0;height:0;border-left:34px solid #1d1148;border-top:21px solid transparent;border-bottom:21px solid transparent;margin-left:10px}
 .ico.pause{width:34px;height:40px;border-left:12px solid #1d1148;border-right:12px solid #1d1148;box-sizing:border-box}
-#toast{position:fixed;left:50%;top:22%;transform:translate(-50%,-50%) scale(.9);background:#ffd23f;color:#1d1148;font-weight:900;font-size:1.3rem;padding:14px 26px;border-radius:99px;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s;z-index:40;max-width:85vw;text-align:center}
+#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);background:#ffd23f;color:#1d1148;font-weight:900;font-size:1.05rem;padding:10px 20px;border-radius:99px;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s;z-index:40;max-width:85vw;text-align:center}
 #toast.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
 #status:empty{display:none}
 #status{font-size:1.15rem;line-height:1.4;max-width:360px}
@@ -32,7 +32,10 @@ a.btn{display:inline-block;text-decoration:none;font-weight:700;padding:14px 18p
 .rules{text-align:left;color:#d9d4f2;max-width:360px;font-size:.95rem}.rules summary{cursor:pointer;text-align:center;color:#c9c3e6}
 #admin{max-width:900px;margin:40px auto 0}#admin>summary{list-style:none;position:fixed;right:14px;bottom:14px;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.08);color:#8f86c2;font-size:22px;line-height:34px;text-align:center;cursor:pointer}
 #admin>summary::-webkit-details-marker{display:none}
-#conn{font-size:.85rem;color:#1ed760;font-weight:700;min-height:1.2em}
+#conn{display:flex;background:rgba(255,255,255,.08);border-radius:99px;padding:3px;gap:2px}
+#conn button{margin:0;background:none;color:#c9c3e6;border:0;border-radius:99px;padding:7px 13px;font-size:.85rem;font-weight:700;cursor:pointer}
+#conn button.on{background:#fff;color:#1d1148}
+#conn small{font-weight:600;opacity:.75}
 .scanTile{width:100%;max-width:360px;min-height:92px;border-radius:22px;font-size:1.4rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin:0}
 .scanTile .ico{font-size:2.4rem;line-height:1}
 h1{font-size:2.2rem;margin:.2em 0}
@@ -69,7 +72,7 @@ textarea{width:100%;box-sizing:border-box;height:220px}
   <a class="btn" id="openSpotify" href="spotify:" style="display:none">Spotify-App öffnen</a>
   <div id="scanner"><video id="v" playsinline muted></video><div class="frame"></div><p class="hint">Halte den QR-Code der Karte in den Rahmen</p><button class="close" onclick="stopScan()">Abbrechen</button></div>
   <details class="rules"><summary>So geht's</summary>
-    <p>1. Karte mit der Handy-Kamera oder hier mit „Karte scannen“ einscannen. Das Lied startet in Spotify.<br>
+    <p>1. Karte mit der Handy-Kamera oder hier mit „Karte scannen“ einscannen. Das Lied startet (oben wählen: 30-Sekunden-Ausschnitt oder ganzes Lied über Spotify).<br>
     2. Raten: Wann kam das Lied raus? Leg die Karte an die richtige Stelle in deiner Zeitleiste.<br>
     3. Umdrehen: Hinten stehen Jahr, Interpret und Titel. Richtig gelegt? Dann darfst du die Karte behalten.<br>
     Wer zuerst 10 Karten in seiner Zeitleiste hat, gewinnt.</p>
@@ -277,7 +280,7 @@ async function play(uri,forceId){
   DEV=d.id;
   await api('/me/player/play?device_id='+d.id,'PUT',{uris:[uri]});
   MODE='spotify';CLIP.pause();
-  {$('toast').textContent='♪ Läuft auf '+d.name;$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500)}
+  {$('toast').textContent='♪ Ganzes Lied · '+d.name;$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500)}
   setDisc('spin',true);paused=false;
   show('');
   actions(['ctrl','scan']);
@@ -308,7 +311,7 @@ async function playClip(s){
   actions(['ctrl','scan']);
   try{await CLIP.play()}catch(e){setDisc('spin',false);paused=true;return show('Tippe auf die Platte, dann geht es los.')}
   setDisc('spin',true);paused=false;show('');
-  $('toast').textContent='♪ Läuft hier (30 Sekunden)';$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500);
+  $('toast').textContent='♪ Neues Lied (30 Sek.)';$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500);
 }
 // Song auf Spotify suchen (wenn keine ID gespeichert ist). Ergebnis wird im Browser gemerkt.
 const BAD=/\b(live|karaoke|instrumental|remix|mix|cover|acoustic|akustik|edit|version|remaster(ed)?|sped up|slowed|unplugged|mtv|neuproduktion|director|coming home|immer noch|re-?recorded|(19|20)\d\d)\b/i;
@@ -351,12 +354,14 @@ async function playCard(n){
   const s=songs()[n-1];
   if(!s)return show('Karte '+n+' gibt es nicht.');
   current=n;setDisc('num',n);
+  curSong=s;
+  if(WANT()==='clip')return playClip(s);
   if(!localStorage.r){sessionStorage.card=n;return needLogin()}
   show('Karte '+n+' wird geladen …');
-  curSong=s;
   let r;
   try{r=await play('spotify:track:'+(s.id||await findTrack(s)))}catch(e){r=e}
-  if(r!==true)await playClip(s).catch(e=>{throw r instanceof Error?r:e});
+  if(r!==true){await playClip(s).catch(e=>{throw r instanceof Error?r:e});
+    show('Spotify hat dein Handy gerade nicht gefunden, darum läuft der 30-Sekunden-Ausschnitt. Für ganze Lieder: in der Spotify-App kurz ein Lied starten.')}
 }
 // Spiel-Bildschirm
 let current=0,paused=false;
@@ -378,11 +383,23 @@ function actions(keys){$('actions').innerHTML='';keys.forEach(k=>{
   const b=document.createElement('button');b.onclick=BTN[k][1];
   if(k==='other'){b.className='ghost';b.textContent=BTN[k][0]}else if(k==='scan'){b.className='scanTile';b.innerHTML='<span class="ico">📷</span>'+(current?'Nächste Karte scannen':'Karte scannen')}else{b.textContent=BTN[k][0];b.className='big'}
   $('actions').append(b)});
-  $('conn').textContent=localStorage.r?'✓ Mit Spotify verbunden':''}
+  modeSwitch()}
+// Umschalter: 30-Sekunden-Ausschnitt (ohne Spotify) oder ganzes Lied (Spotify Premium)
+const WANT=()=>localStorage.mode||'clip';
+function modeSwitch(){
+  $('conn').innerHTML='';
+  for(const [m,label] of [['clip','30 Sek.'],['spotify','Ganzes Lied <small>Spotify</small>']]){
+    const b=document.createElement('button');b.innerHTML=label;b.className=WANT()===m?'on':'';
+    b.onclick=()=>{localStorage.mode=m;modeSwitch();
+      if(m==='spotify'&&!localStorage.r)return needLogin();
+      show('');
+      actions(current?['ctrl','scan']:['scan'])};
+    $('conn').append(b)}
+}
 function needLogin(){show('Einmal mit Spotify (Premium) verbinden, dann geht es los.');actions(['login'])}
 function mainAction(){
   unlockAudio();
-  if(!localStorage.r)return needLogin();
+  if(WANT()==='spotify'&&!localStorage.r)return needLogin();
   if($('disc').classList.contains('spin'))return BTN.pause[1]();
   if(paused&&current)return BTN.resume[1]();
   if(current)return playCard(current).catch(show);
@@ -390,8 +407,8 @@ function mainAction(){
 }
 function offer(n){
   delete sessionStorage.card;
-  $('conn').textContent=localStorage.r?'✓ Mit Spotify verbunden':'';
-  if(!n){setDisc('num',0);if(!localStorage.r)return needLogin();show('Bereit! Scanne die erste Karte.');return actions(['scan'])}
+  modeSwitch();
+  if(!n){setDisc('num',0);if(WANT()==='spotify'&&!localStorage.r)return needLogin();show('Bereit! Scanne die erste Karte.');return actions(['scan'])}
   playCard(+n).catch(e=>{show(e);setDisc('num',n);actions(['scan'])});
 }
 // Kamera bleibt nach der ersten Freigabe an (nur ausgeblendet), damit das Handy nicht bei jedem Scan neu fragt.
@@ -562,7 +579,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v10';
+const VERSION='v11';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?u='+Date.now())}}).catch(()=>{});
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
