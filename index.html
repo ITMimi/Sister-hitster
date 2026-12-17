@@ -264,10 +264,11 @@ async function api(path,method='GET',body,tries=0){
   try{return JSON.parse(t)}catch{return{}}
 }
 // Abspielen: immer auf einem Handy, nicht auf einem Laptop, der zufällig gerade Spotify offen hat.
-let lastUri='',DEV='';
+let lastUri='',DEV='',SEEN='';
 async function play(uri,forceId){
   lastUri=uri;
   const {devices=[]}=await api('/me/player/devices');
+  SEEN=devices.length?devices.map(x=>x.name+(x.is_active?' (aktiv)':'')).join(', '):'kein Gerät';
   const phones=devices.filter(x=>x.type==='Smartphone');
   const d=forceId?devices.find(x=>x.id===forceId):(phones.find(x=>x.is_active)||phones[0]);
   if(!d&&curSong)return 'nophone';
@@ -366,7 +367,9 @@ async function playCard(n){
   try{r=await play('spotify:track:'+(s.id||await findTrack(s)))}catch(e){r=e}
   if(r!==true){await playClip(s).catch(e=>{throw r instanceof Error?r:e});
     localStorage.mode='clip';modeSwitch();
-    show('Spotify ist auf diesem Handy gerade nicht aktiv. Darum habe ich auf „30 Sek.“ umgestellt. Für ganze Lieder: Spotify-App öffnen, dort kurz ein Lied abspielen, dann oben „Ganzes Lied“ wählen.')}
+    show(r instanceof Error
+      ?'Ganzes Lied ging nicht: '+r.message+' Darum läuft jetzt der 30-Sekunden-Ausschnitt.'
+      :'Spotify sieht dein Handy gerade nicht (Spotify sieht: '+SEEN+'). Darum läuft der 30-Sekunden-Ausschnitt. Für ganze Lieder: In der Spotify-App ein Lied starten und laufen lassen, zurück hierher, oben „Ganzes Lied“ wählen und die Karte nochmal scannen.')}
 }
 // Spiel-Bildschirm
 let current=0,paused=false;
@@ -603,7 +606,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v17';
+const VERSION='v18';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?u='+Date.now())}}).catch(()=>{});
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
