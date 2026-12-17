@@ -85,7 +85,7 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 <p id="msg"></p>
 
 <p>Eine Zeile pro Song: Jahr;Interpret;Titel;ISRC (Nummer der Original-Aufnahme, damit kein Remix läuft; darf fehlen). Sie steht nicht im QR-Code. Die Zeilennummer ist die Kartennummer: Reihenfolge nicht ändern, keine Leerzeilen, neue Songs nur unten anhängen.</p>
-<textarea id="list">2003;Wir sind Helden;Guten Tag
+<textarea id="list">1993;Lucilectric;Mädchen;DED149300006
 2022;Kraftklub;Ein Song reicht;DECE72200895
 2015;Joris;Herz über Kopf;DEQ321500418
 2014;Andreas Bourani;Auf uns;DEUM71400465
@@ -113,10 +113,10 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 1979;Dschinghis Khan;Dschinghis Khan;DEC717900021
 2007;Ich + Ich;Vom selben Stern;DEUM70701432
 1993;Die Prinzen;Alles nur geklaut;DEC739300092
-1996;Tic Tac Toe;Verpiss dich;DEAF71252043
+1999;Echt;Du trägst keine Liebe in dir;DEL069900220
 1996;Tic Tac Toe;Ich find dich scheiße;DEAF71252042
 2006;Silbermond;Das Beste;DEA810600321
-2007;Die Ärzte;Lasse redn;DEUM70708298
+1995;Pur;Abenteuerland;DEA349503010
 2023;Ski Aggu, Joost & Otto Waalkes;Friesenjung;DE1FB2300037
 2018;Namika;Je ne parle pas français;DEE861800295
 1974;Nina Hagen;Du hast den Farbfilm vergessen;DEC739900124
@@ -135,8 +135,8 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 2013;Alligatoah;Willst du;DEQ121319219
 2019;Juju feat. Henning May;Vermissen;DEVX51900045
 2017;Mark Forster;Sowieso;DEQ321700052
-2012;Cro;Easy;DEW921100135
-2016;Mark Forster;Chöre;DEQ321600148
+1969;Michael Holm;Mendocino;DEA816900001
+1972;Juliane Werding;Am Tag, als Conny Kramer starb;DEC737100002
 2015;Sarah Connor;Wie schön du bist;DEUM71500657
 2016;Max Giesinger;80 Millionen;DELV41600001
 2013;Marteria;Kids (2 Finger an den Kopf);DEQ321300396
@@ -161,7 +161,7 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 1982;Trio;Da Da Da;DEF078102710
 2015;Namika;Lieblingsmensch;DEE861500389
 2017;LEA;Leiser;DEQ321700166
-2008;Peter Fox;Alles neu;DEA620800706
+1998;Guildo Horn;Guildo hat euch lieb!;DEA349800016
 1984;Herbert Grönemeyer;Männer;DEC610800613
 1992;Die Fantastischen Vier;Die da!?!;DEE869200228
 2012;Die Toten Hosen;Tage wie diese;DEF241230001
@@ -184,13 +184,13 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 2002;Sportfreunde Stiller;Ein Kompliment;DEN120203570
 2007;Die Ärzte;Junge;DEUM70708300
 1966;Roy Black;Ganz in Weiß;DEF066507360
-2004;Juli;Perfekte Welle;DEN120402022
+1995;Blümchen;Herz an Herz;DEBL60605223
 1983;Nena;99 Luftballons;DEE868300011
 1981;Spider Murphy Gang;Skandal im Sperrbezirk;DEA348101056
 2002;Herbert Grönemeyer;Mensch;DEC610800588
 1995;Die Fantastischen Vier;Sie ist weg;DEE869500515
-2014;Mark Forster;Flash mich;DEQ321400105
-2022;Nina Chuba;Fieber;DEE862201564
+1963;Manuela;Schuld war nur der Bossa Nova;DEC736300001
+1977;Howard Carpendale;Ti amo;DEA340500801
 2012;Seeed;Augenbling;DEA611200344
 2006;Rosenstolz;Ich bin ich (Wir sind wir)
 2015;AnnenMayKantereit;Oft gefragt;DEUM71503137
@@ -599,7 +599,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v14';
+const VERSION='v15';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?u='+Date.now())}}).catch(()=>{});
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
