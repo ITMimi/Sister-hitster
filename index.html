@@ -265,17 +265,33 @@ async function api(path,method='GET',body,tries=0){
 }
 // Abspielen: immer auf einem Handy, nicht auf einem Laptop, der zufällig gerade Spotify offen hat.
 let lastUri='',DEV='',SEEN='';
-async function play(uri,forceId){
-  lastUri=uri;
-  const {devices=[]}=await api('/me/player/devices');
-  SEEN=devices.length?devices.map(x=>x.name+(x.is_active?' (aktiv)':'')).join(', '):'kein Gerät';
-  const phones=devices.filter(x=>x.type==='Smartphone');
-  let d=forceId?devices.find(x=>x.id===forceId):(phones.find(x=>x.is_active)||phones[0]);
-  if(d&&d.type==='Smartphone'){localStorage.phone=d.id;localStorage.phoneName=d.name}
-  if(!d&&!forceId&&localStorage.phone){ // Handy nicht in der Liste: gemerktes Handy trotzdem versuchen
-    try{await api('/me/player/play?device_id='+localStorage.phone,'PUT',{uris:[uri]});d={id:localStorage.phone,name:localStorage.phoneName||'Handy',played:true}}catch(e){}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+// Prüfen, ob Spotify wirklich spielt (Spotify sagt manchmal "ok", obwohl das Handy noch schläft)
+async function isPlayingOn(id,uri){
+  for(let i=0;i<4;i++){await sleep(700);
+    const st=await api('/me/player').catch(()=>({}));
+    if(st&&st.is_playing&&st.device&&st.device.id===id&&(!st.item||st.item.uri===uri))return true}
+  return false}
+async function play(uri,forceId,tries=1){
+  lastUri=uri;let devices=[],d;
+  for(let a=0;a<tries;a++){
+    if(a)await sleep(1500);
+    ({devices=[]}=await api('/me/player/devices'));
+    SEEN=devices.length?devices.map(x=>x.name+(x.is_active?' (aktiv)':'')).join(', '):'kein Gerät';
+    const phones=devices.filter(x=>x.type==='Smartphone');
+    d=forceId?devices.find(x=>x.id===forceId):(phones.find(x=>x.is_active)||phones[0]);
+    if(d&&d.type==='Smartphone'){localStorage.phone=d.id;localStorage.phoneName=d.name}
+    const id=d?d.id:(!forceId&&localStorage.phone)||''; // nicht in der Liste: gemerktes Handy trotzdem versuchen
+    if(!id)continue;
+    try{await api('/me/player/play?device_id='+id,'PUT',{uris:[uri]})}catch(e){if(!/aktives Gerät/.test(e.message))throw e;continue}
+    if(await isPlayingOn(id,uri)){
+      DEV=id;MODE='spotify';CLIP.pause();
+      $('toast').textContent='♪ Ganzes Lied · '+(d&&d.name||localStorage.phoneName||'Handy');$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500);
+      setDisc('spin',true);paused=false;show('');actions(['ctrl','scan']);
+      return true}
   }
-  if(!d&&curSong)return 'nophone';
+  d=null;
+  if(curSong)return 'nophone';
   if(!d){
     const other=devices.find(x=>x.is_active)||devices[0];
     show('Spotify findet dieses Handy noch nicht. Öffne die Spotify-App, starte dort kurz irgendein Lied, komm zurück und tippe auf die Platte. Tipp: Spotify auf dem Laptop ganz schließen.',true);
@@ -284,14 +300,6 @@ async function play(uri,forceId){
     actions(other?['scan','other']:['scan']);
     return;
   }
-  DEV=d.id;
-  if(!d.played)await api('/me/player/play?device_id='+d.id,'PUT',{uris:[uri]});
-  MODE='spotify';CLIP.pause();
-  {$('toast').textContent='♪ Ganzes Lied · '+d.name;$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500)}
-  setDisc('spin',true);paused=false;
-  show('');
-  actions(['ctrl','scan']);
-  return true;
 }
 // Ersatz: 30-Sekunden-Ausschnitt von Deezer, spielt direkt hier im Browser (ohne Spotify)
 let MODE='spotify',curSong=null,unlocked=false;
@@ -359,7 +367,7 @@ async function findTrack(s){
   if(!best)throw Error('Den Song von Karte '+s.n+' finde ich auf Spotify gerade nicht. Nächste Karte!');
   return localStorage[key]=best.id;
 }
-async function playCard(n){
+async function playCard(n,tries=1){
   const s=songs()[n-1];
   if(!s)return show('Karte '+n+' gibt es nicht.');
   current=n;setDisc('num',n);
@@ -368,7 +376,7 @@ async function playCard(n){
   if(!localStorage.r){sessionStorage.card=n;return needLogin()}
   show('Karte '+n+' wird geladen …');
   let r;
-  try{r=await play('spotify:track:'+(s.id||await findTrack(s)))}catch(e){r=e}
+  try{r=await play('spotify:track:'+(s.id||await findTrack(s)),'',tries)}catch(e){r=e}
   if(r!==true){await playClip(s).catch(e=>{throw r instanceof Error?r:e});
     if(r instanceof Error)return show('Ganzes Lied ging nicht ('+r.message+') Solange läuft der 30-Sek.-Ausschnitt.');
     WAKE=n;show('Spotify schläft gerade. Solange läuft der 30-Sek.-Ausschnitt.');
@@ -377,7 +385,7 @@ async function playCard(n){
 // Zurück aus der Spotify-App: Lied jetzt ganz abspielen
 let WAKE=0;
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!WAKE||WANT()!=='spotify')return;
-  const n=WAKE;WAKE=0;setTimeout(()=>{CLIP.pause();playCard(n).catch(show)},800)});
+  const n=WAKE;WAKE=0;show('Spotify wird gestartet …');playCard(n,6).catch(show)});
 // Spiel-Bildschirm
 let current=0,paused=false;
 function setDisc(what,v){
@@ -386,7 +394,7 @@ function setDisc(what,v){
 }
 const BTN={
   scan:['Nächste Karte scannen',()=>{unlockAudio();scan()}],
-  pause:['Pause',()=>MODE==='clip'?(CLIP.pause(),setDisc('spin',false),paused=true):api('/me/player/pause'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',false);paused=true;show('')}).catch(show)],
+  pause:['Pause',()=>MODE==='clip'?(CLIP.pause(),setDisc('spin',false),paused=true):api('/me/player/pause'+(DEV?'?device_id='+DEV:''),'PUT').catch(e=>{if(!/aktives Gerät/.test(e.message))throw e}).then(()=>{setDisc('spin',false);paused=true;show('')}).catch(show)],
   resume:['Weiter',()=>MODE==='clip'?clipPlay().then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show):api('/me/player/play'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show)],
   restart:['Von vorn',()=>MODE==='clip'?(CLIP.currentTime=0,BTN.resume[1]()):api('/me/player/seek?position_ms=0'+(DEV?'&device_id='+DEV:''),'PUT').then(()=>{if(paused)return BTN.resume[1]();show('')}).catch(show)],
   back:['−10 Sek.',()=>jump(-10)],
@@ -618,7 +626,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v20';
+const VERSION='v21';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?u='+Date.now())}}).catch(()=>{});
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
