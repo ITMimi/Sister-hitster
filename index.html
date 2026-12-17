@@ -270,7 +270,11 @@ async function play(uri,forceId){
   const {devices=[]}=await api('/me/player/devices');
   SEEN=devices.length?devices.map(x=>x.name+(x.is_active?' (aktiv)':'')).join(', '):'kein Gerät';
   const phones=devices.filter(x=>x.type==='Smartphone');
-  const d=forceId?devices.find(x=>x.id===forceId):(phones.find(x=>x.is_active)||phones[0]);
+  let d=forceId?devices.find(x=>x.id===forceId):(phones.find(x=>x.is_active)||phones[0]);
+  if(d&&d.type==='Smartphone'){localStorage.phone=d.id;localStorage.phoneName=d.name}
+  if(!d&&!forceId&&localStorage.phone){ // Handy nicht in der Liste: gemerktes Handy trotzdem versuchen
+    try{await api('/me/player/play?device_id='+localStorage.phone,'PUT',{uris:[uri]});d={id:localStorage.phone,name:localStorage.phoneName||'Handy',played:true}}catch(e){}
+  }
   if(!d&&curSong)return 'nophone';
   if(!d){
     const other=devices.find(x=>x.is_active)||devices[0];
@@ -281,7 +285,7 @@ async function play(uri,forceId){
     return;
   }
   DEV=d.id;
-  await api('/me/player/play?device_id='+d.id,'PUT',{uris:[uri]});
+  if(!d.played)await api('/me/player/play?device_id='+d.id,'PUT',{uris:[uri]});
   MODE='spotify';CLIP.pause();
   {$('toast').textContent='♪ Ganzes Lied · '+d.name;$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500)}
   setDisc('spin',true);paused=false;
@@ -366,11 +370,14 @@ async function playCard(n){
   let r;
   try{r=await play('spotify:track:'+(s.id||await findTrack(s)))}catch(e){r=e}
   if(r!==true){await playClip(s).catch(e=>{throw r instanceof Error?r:e});
-    localStorage.mode='clip';modeSwitch();
-    show(r instanceof Error
-      ?'Ganzes Lied ging nicht: '+r.message+' Darum läuft jetzt der 30-Sekunden-Ausschnitt.'
-      :'Spotify sieht dein Handy gerade nicht (Spotify sieht: '+SEEN+'). Darum läuft der 30-Sekunden-Ausschnitt. Für ganze Lieder: In der Spotify-App ein Lied starten und laufen lassen, zurück hierher, oben „Ganzes Lied“ wählen und die Karte nochmal scannen.')}
+    if(r instanceof Error)return show('Ganzes Lied ging nicht ('+r.message+') Solange läuft der 30-Sek.-Ausschnitt.');
+    WAKE=n;show('Spotify schläft gerade. Solange läuft der 30-Sek.-Ausschnitt.');
+    BTN.wake=['Spotify wecken',()=>{location.href='spotify:'}];actions(['wake','ctrl','scan'])}
 }
+// Zurück aus der Spotify-App: Lied jetzt ganz abspielen
+let WAKE=0;
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!WAKE||WANT()!=='spotify')return;
+  const n=WAKE;WAKE=0;setTimeout(()=>{CLIP.pause();playCard(n).catch(show)},800)});
 // Spiel-Bildschirm
 let current=0,paused=false;
 function setDisc(what,v){
@@ -400,7 +407,7 @@ function actions(keys){$('actions').innerHTML='';keys.forEach(k=>{
     for(const [key,ico] of [['back','«'],['restart','<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5v5h-5"/></svg>'],['fwd','»']]){const b=document.createElement('button');b.className='ctl';b.innerHTML='<span>'+ico+'</span>'+BTN[key][0];b.onclick=BTN[key][1];r.append(b)}
     return $('actions').append(r)}
   const b=document.createElement('button');b.onclick=BTN[k][1];
-  if(k==='other'){b.className='ghost';b.textContent=BTN[k][0]}else if(k==='scan'){b.className='scanTile';b.innerHTML='<span class="ico">📷</span>'+(current?'Nächste Karte scannen':'Karte scannen')}else{b.textContent=BTN[k][0];b.className='big'}
+  if(k==='other'){b.className='ghost';b.textContent=BTN[k][0]}else if(k==='wake'){b.className='big';b.textContent='▶ '+BTN[k][0]}else if(k==='scan'){b.className='scanTile';b.innerHTML='<span class="ico">📷</span>'+(current?'Nächste Karte scannen':'Karte scannen')}else{b.textContent=BTN[k][0];b.className='big'}
   $('actions').append(b)});
   modeSwitch()}
 // Umschalter: 30-Sekunden-Ausschnitt (ohne Spotify) oder ganzes Lied (Spotify Premium)
@@ -611,7 +618,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v19';
+const VERSION='v20';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?u='+Date.now())}}).catch(()=>{});
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
