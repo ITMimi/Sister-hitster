@@ -5,7 +5,23 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <style>
-body{font-family:system-ui,sans-serif;margin:0;padding:16px;background:#1d1148;color:#fff}
+body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:16px;background:#1d1148;color:#fff;-webkit-tap-highlight-color:transparent}
+#game{max-width:440px;margin:0 auto;min-height:calc(100svh - 32px);display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px}
+.logo1{font-weight:900;font-size:1.7rem;letter-spacing:.5px;margin-top:6px}.logo1 span{color:#ffd23f}
+.tag{color:#c9c3e6;margin:-8px 0 0;font-size:.95rem}
+.vinyl{width:min(72vw,300px);aspect-ratio:1;border-radius:50%;margin:10px 0;border:0;padding:0;position:relative;cursor:pointer;
+  background:repeating-radial-gradient(circle,#111 0 2px,#262626 2px 4px);box-shadow:0 12px 40px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+.vinyl .label{width:44%;aspect-ratio:1;border-radius:50%;background:#ffd23f;color:#1d1148;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:900;line-height:1.1}
+.vinyl .label b{font-size:2.6rem}.vinyl .label small{font-size:.8rem;font-weight:700;margin-top:2px}
+.vinyl.spin{animation:spin 3s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+#status{min-height:3em;font-size:1.15rem;line-height:1.4;max-width:360px}
+#status.err{color:#ffb3c6}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.big{font-size:1.2rem;padding:18px 28px;min-width:240px}
+.ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
+a.btn{display:inline-block;text-decoration:none;font-weight:700;padding:14px 18px;border-radius:99px;background:#1ed760;color:#000}
+.rules{text-align:left;color:#d9d4f2;max-width:360px;font-size:.95rem}.rules summary{cursor:pointer;text-align:center;color:#c9c3e6}
+#admin{max-width:900px;margin:40px auto 0;opacity:.8}#admin>summary{color:#8f86c2;font-size:.85rem;cursor:pointer;text-align:center}
 h1{font-size:2.2rem;margin:.2em 0}
 button{font:inherit;font-weight:700;padding:14px 18px;margin:4px 4px 4px 0;border:0;border-radius:99px;background:#ffd23f;color:#1d1148}
 textarea{width:100%;box-sizing:border-box;height:220px}
@@ -25,14 +41,25 @@ video{width:100%;max-width:420px;border-radius:16px;display:none}
 @media print{body{padding:0;background:#fff}#ui{display:none}#sheets{overflow:visible}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body>
 <div id="ui">
-<h1>Sister Hitster</h1>
-<button onclick="login()">Mit Spotify anmelden</button>
-<button onclick="scan()">Karte scannen</button>
-<button onclick="api('/me/player/pause','PUT').catch(show)">Pause</button>
-<button id="cardBtn" style="display:none"></button>
+<div id="game">
+  <div class="logo1">SISTER <span>HITSTER</span></div>
+  <p class="tag">Scannen · Raten · Umdrehen</p>
+  <button class="vinyl" id="disc" onclick="mainAction()" aria-label="Abspielen"><div class="label"><b id="discNum">▶</b><small id="discTxt">Karte scannen</small></div></button>
+  <p id="status"></p>
+  <div class="row" id="actions"></div>
+  <a class="btn" id="openSpotify" href="spotify:" style="display:none">Spotify-App öffnen</a>
+  <video id="v" playsinline muted></video>
+  <details class="rules"><summary>So geht's</summary>
+    <p>1. Karte mit der Handy-Kamera oder hier mit „Karte scannen“ einscannen. Das Lied startet in Spotify.<br>
+    2. Raten: Wann kam das Lied raus? Leg die Karte an die richtige Stelle in deiner Zeitleiste.<br>
+    3. Umdrehen: Hinten stehen Jahr, Interpret und Titel. Richtig gelegt? Dann darfst du die Karte behalten.<br>
+    Wer zuerst 10 Karten in seiner Zeitleiste hat, gewinnt.</p>
+    <p>Einmalig nötig: mit Spotify Premium anmelden. Die Spotify-App muss auf dem Handy geöffnet sein.</p>
+  </details>
+</div>
+<details id="admin"><summary>Karten bearbeiten und drucken</summary>
 <p id="msg"></p>
-<video id="v" playsinline muted></video>
-<details><summary>Karten erstellen</summary>
+
 <p>Eine Zeile pro Song: Jahr;Interpret;Titel;Spotify-ID. Die Spotify-ID braucht die Seite nur zum Abspielen, sie steht nicht im QR-Code. Die Zeilennummer ist die Kartennummer: Reihenfolge nicht ändern, keine Leerzeilen, neue Songs nur unten anhängen.</p>
 <textarea id="list">1983;Nena;99 Luftballons
 1982;Trio;Da Da Da
@@ -146,6 +173,7 @@ video{width:100%;max-width:420px;border-radius:16px;display:none}
 2024;Oimara;Wackelkontakt</textarea>
 <button onclick="build()">Karten erzeugen</button>
 <button onclick="print()">Drucken</button>
+<button onclick="login()">Mit Spotify anmelden</button>
 <p>Für die Druckerei: <select id="fmt" onchange="setFormat()" style="font:inherit;padding:6px;border-radius:8px">
 <option value="minicopy">Visitenkarte 50×90 mm (Minicopy)</option>
 <option value="meinspiel">Spielkarte 59×91 mm (meinspiel.de)</option>
@@ -162,7 +190,8 @@ const CLIENT_ID='e8f5953c321c43198f51e47159b906b4';
 const SITE='https://itmimi.github.io/Sister-hitster/'; // Diese Adresse steht in allen QR-Codes. Nach dem Druck nie mehr ändern.
 const REDIRECT=location.origin+location.pathname;
 const $=id=>document.getElementById(id);
-const show=e=>$('msg').textContent=e.message||e;
+function show(e,isErr){const t=e&&e.message||e;const st=$('status');st.textContent=t;st.classList.toggle('err',!!(isErr||e instanceof Error));$('msg').textContent=t;
+  $('openSpotify').style.display=/Spotify-App/.test(t)?'':'none';if(e instanceof Error)setDisc('spin',false)}
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
 const qr=c=>SITE+'?c='+c.n;
 const DECADE={1950:'#ff9ecb',1960:'#ffa25c',1970:'#9be36d',1980:'#ffd23f',1990:'#ff7aa2',2000:'#6ee7d8',2010:'#b9a2ff',2020:'#7cc4ff'};
@@ -212,30 +241,78 @@ async function api(path,method='GET',body,tries=0){
 async function play(uri){
   const {devices=[]}=await api('/me/player/devices');
   const d=devices.find(x=>x.is_active)||devices.find(x=>x.type==='Smartphone')||devices[0];
-  if(!d)throw Error('Öffne kurz die Spotify-App, dann nochmal scannen.');
+  if(!d)throw Error('Öffne kurz die Spotify-App (einfach starten), komm hierher zurück und tippe auf die Platte.');
   await api('/me/player/play?device_id='+d.id,'PUT',{uris:[uri]});
-  show('Läuft. Ratet!');
+  setDisc('spin',true);
+  show('Läuft! Wann kam das Lied raus?');
+}
+// Song auf Spotify suchen (wenn keine ID gespeichert ist). Ergebnis wird im Browser gemerkt.
+const BAD=/\b(live|karaoke|instrumental|remix|mix|cover|acoustic|akustik|edit|version|remaster(ed)?|sped up|slowed)\b/i;
+async function findTrack(s){
+  const key='id:'+s.artist+'|'+s.title;
+  if(localStorage[key])return localStorage[key];
+  const norm=x=>x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
+  const artists=s.artist.split(/\s*(?:,|&| feat\.? | ft\.? | und )\s*/i).map(norm).filter(Boolean);
+  const T=norm(s.title.replace(/\(.*?\)/g,''));
+  const score=t=>{
+    const names=t.artists.map(a=>norm(a.name)),tn=norm(t.name);
+    let p=0;
+    if(artists.some(A=>names.some(n=>n===A||n.includes(A)||A.includes(n))))p+=10;else return -1;
+    if(tn===T||tn.startsWith(T))p+=5;else if(tn.includes(T)||T.includes(tn))p+=2;else return -1;
+    if(BAD.test(t.name)&&!BAD.test(s.title))p-=4;
+    if(/greatest|best of|hits|live/i.test(t.album.name))p-=1;
+    if(String(t.album.release_date).startsWith(s.year))p+=3;
+    return p+t.popularity/100;
+  };
+  let best=null;
+  for(const q of ['track:'+s.title+' artist:'+s.artist.split(/ feat| &|,/)[0],s.title+' '+s.artist]){
+    const j=await api('/search?type=track&limit=10&q='+encodeURIComponent(q));
+    for(const t of j.tracks.items){const sc=score(t);if(sc>=0&&(!best||sc>best.sc))best={sc,id:t.id}}
+    if(best)break;
+  }
+  if(!best)throw Error('Den Song von Karte '+s.n+' finde ich auf Spotify gerade nicht. Nächste Karte!');
+  return localStorage[key]=best.id;
 }
 async function playCard(n){
   const s=songs()[n-1];
   if(!s)return show('Karte '+n+' gibt es nicht.');
-  if(!s.id)return show('Für Karte '+n+' fehlt noch die Spotify-ID.');
-  if(!localStorage.r){sessionStorage.card=n;return login()}
-  await play('spotify:track:'+s.id);
+  current=n;setDisc('num',n);
+  if(!localStorage.r){sessionStorage.card=n;return needLogin()}
+  show('Karte '+n+' wird geladen …');
+  await play('spotify:track:'+(s.id||await findTrack(s)));
+  actions(['pause','scan']);
+}
+// Spiel-Bildschirm
+let current=0,paused=false;
+function setDisc(what,v){
+  if(what==='spin')$('disc').classList.toggle('spin',v);
+  if(what==='num'){$('discNum').textContent=v||'▶';$('discTxt').textContent=v?'Karte':'Karte scannen'}
+}
+const BTN={
+  scan:['Nächste Karte scannen',()=>scan()],
+  pause:['Pause',()=>api('/me/player/pause','PUT').then(()=>{setDisc('spin',false);paused=true;show('Pause. Tippe auf die Platte zum Weiterhören.')}).catch(show)],
+  login:['Mit Spotify verbinden',()=>login()],
+};
+function actions(keys){$('actions').innerHTML='';keys.forEach((k,i)=>{const b=document.createElement('button');b.textContent=BTN[k][0];if(i)b.className='ghost';else b.classList.add('big');b.onclick=BTN[k][1];$('actions').append(b)})}
+function needLogin(){show('Einmal mit Spotify (Premium) verbinden, dann geht es los.');actions(['login'])}
+function mainAction(){
+  if(!localStorage.r)return needLogin();
+  if(paused&&current){paused=false;return api('/me/player/play','PUT').then(()=>{setDisc('spin',true);show('Läuft! Wann kam das Lied raus?')}).catch(show)}
+  if(current)return playCard(current).catch(show);
+  scan();
 }
 function offer(n){
-  if(!n)return;
   delete sessionStorage.card;
-  const b=$('cardBtn');
-  b.textContent='▶ Karte '+n+' abspielen';b.style.display='';
-  b.onclick=()=>{b.style.display='none';playCard(+n).catch(show)};
+  if(!n){setDisc('num',0);if(!localStorage.r)return needLogin();show('Halte die Handy-Kamera auf eine Karte oder tippe auf die Platte.');return actions(['scan'])}
+  playCard(+n).catch(e=>{show(e);setDisc('num',n);actions(['scan'])});
 }
 let stream;
 async function scan(){
   try{
     const v=$('v'),cv=document.createElement('canvas'),x=cv.getContext('2d',{willReadFrequently:true});
     stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
-    v.srcObject=stream;v.style.display='block';await v.play();show('QR-Code vor die Kamera halten');
+    setDisc('spin',false);
+    v.srcObject=stream;v.style.display='block';await v.play();show('QR-Code der Karte vor die Kamera halten');
     (function tick(){
       if(v.videoWidth){
         cv.width=v.videoWidth;cv.height=v.videoHeight;x.drawImage(v,0,0);
@@ -249,7 +326,7 @@ async function scan(){
       }
       requestAnimationFrame(tick);
     })();
-  }catch(e){show('Kamera nicht verfügbar: '+e.message)}
+  }catch(e){show('Kamera nicht verfügbar. Scanne die Karte einfach mit der normalen Handy-Kamera.',true)}
 }
 async function build(){
   try{
@@ -389,6 +466,6 @@ function pdf(side){
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
 if(code||qs.get('c'))history.replaceState(0,'',REDIRECT);
-if(code)token({grant_type:'authorization_code',code,redirect_uri:REDIRECT,code_verifier:localStorage.v}).then(()=>{show('Angemeldet.');offer(pending)}).catch(show);
+if(code)token({grant_type:'authorization_code',code,redirect_uri:REDIRECT,code_verifier:localStorage.v}).then(()=>offer(pending)).catch(e=>{show(e);actions(['login'])});
 else offer(pending);
 </script></body></html>
