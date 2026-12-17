@@ -12,13 +12,18 @@ body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:16px;backgr
 .vinyl{width:min(72vw,300px);aspect-ratio:1;border-radius:50%;margin:10px 0;border:0;padding:0;position:relative;cursor:pointer;
   background:repeating-radial-gradient(circle,#111 0 2px,#262626 2px 4px);box-shadow:0 12px 40px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
 .vinyl .label{width:44%;aspect-ratio:1;border-radius:50%;background:#ffd23f;color:#1d1148;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:900;line-height:1.1}
-.vinyl .label b{font-size:2.6rem}.vinyl .label small{font-size:.8rem;font-weight:700;margin-top:2px}
-.vinyl.spin{animation:spin 3s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.vinyl .grooves{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,transparent 0 20deg,rgba(255,255,255,.10) 35deg,transparent 55deg,transparent 200deg,rgba(255,255,255,.07) 215deg,transparent 235deg)}
+.vinyl .label{position:relative}
+.vinyl.spin .grooves{animation:spin 2.4s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+.ico.play{width:0;height:0;border-left:34px solid #1d1148;border-top:21px solid transparent;border-bottom:21px solid transparent;margin-left:10px}
+.ico.pause{width:34px;height:40px;border-left:12px solid #1d1148;border-right:12px solid #1d1148;box-sizing:border-box}
+#toast{position:fixed;left:50%;top:22%;transform:translate(-50%,-50%) scale(.9);background:#ffd23f;color:#1d1148;font-weight:900;font-size:1.3rem;padding:14px 26px;border-radius:99px;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s;z-index:40;white-space:nowrap}
+#toast.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
 #status{min-height:3em;font-size:1.15rem;line-height:1.4;max-width:360px}
 #status.err{color:#ffb3c6}
 .row{display:flex;gap:12px;flex-direction:column;align-items:center;width:100%}
 .ctrl{display:flex;gap:12px;justify-content:center;width:100%;max-width:360px}
-.ctl{flex:1;margin:0;background:rgba(255,255,255,.12);color:#fff;padding:14px 10px;border-radius:18px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.ctl{flex:0 1 200px;margin:0;background:rgba(255,255,255,.12);color:#fff;padding:14px 10px;border-radius:18px;display:flex;flex-direction:column;align-items:center;gap:4px}
 .ctl span{font-size:1.4rem;line-height:1}
 .big{font-size:1.2rem;padding:18px 28px;min-width:240px}
 .ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
@@ -57,8 +62,8 @@ textarea{width:100%;box-sizing:border-box;height:220px}
   <div class="logo1">SISTER <span>HITSTER</span></div>
   <p class="tag">Scannen · Raten · Umdrehen</p>
   <div id="conn"></div>
-  <button class="vinyl" id="disc" onclick="mainAction()" aria-label="Abspielen"><div class="label"><b id="discNum">♪</b><small id="discTxt">bereit</small></div></button>
-  <p id="status"></p>
+  <button class="vinyl" id="disc" onclick="mainAction()" aria-label="Abspielen / Pause"><div class="grooves"></div><div class="label"><span id="discIco" class="ico play"></span></div></button>
+  <p id="status"></p><div id="toast">♪ Neues Lied läuft!</div>
   <div class="row" id="actions"></div>
   <a class="btn" id="openSpotify" href="spotify:" style="display:none">Spotify-App öffnen</a>
   <div id="scanner"><video id="v" playsinline muted></video><div class="frame"></div><p class="hint">Halte den QR-Code der Karte in den Rahmen</p><button class="close" onclick="stopScan()">Abbrechen</button></div>
@@ -73,7 +78,7 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 <details id="admin"><summary title="Karten bearbeiten und drucken">+</summary>
 <p id="msg"></p>
 
-<p>Eine Zeile pro Song: Jahr;Interpret;Titel;Spotify-ID. Die Spotify-ID braucht die Seite nur zum Abspielen, sie steht nicht im QR-Code. Die Zeilennummer ist die Kartennummer: Reihenfolge nicht ändern, keine Leerzeilen, neue Songs nur unten anhängen.</p>
+<p>Eine Zeile pro Song: Jahr;Interpret;Titel;ISRC (Nummer der Original-Aufnahme, damit kein Remix läuft; darf fehlen). Sie steht nicht im QR-Code. Die Zeilennummer ist die Kartennummer: Reihenfolge nicht ändern, keine Leerzeilen, neue Songs nur unten anhängen.</p>
 <textarea id="list">1983;Nena;99 Luftballons
 1982;Trio;Da Da Da
 1982;Markus;Ich will Spaß
@@ -214,7 +219,7 @@ const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 // Jede Zeile: Jahr;Interpret;Titel;Spotify-ID. Die Zeilennummer ist die Kartennummer.
 function songs(){
   return $('list').value.split('\n').map(l=>l.split(';').map(s=>s.trim())).filter(r=>r.length>2)
-    .map(([year,artist,title,id],i)=>({n:i+1,year,artist,title,id:id||''}));
+    .map(([year,artist,title,x],i)=>{x=x||'';const isrc=/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/.test(x)?x:'';return {n:i+1,year,artist,title,isrc,id:isrc?'':x}});
 }
 
 async function login(){
@@ -268,15 +273,22 @@ async function play(uri,forceId){
   }
   DEV=d.id;
   await api('/me/player/play?device_id='+d.id,'PUT',{uris:[uri]});
+  {$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),1800)}
   setDisc('spin',true);paused=false;
-  show('Läuft! Wann kam das Lied raus?');
+  show('');
   actions(['ctrl','scan']);
 }
 // Song auf Spotify suchen (wenn keine ID gespeichert ist). Ergebnis wird im Browser gemerkt.
 const BAD=/\b(live|karaoke|instrumental|remix|mix|cover|acoustic|akustik|edit|version|remaster(ed)?|sped up|slowed)\b/i;
 async function findTrack(s){
-  const key='id:'+s.artist+'|'+s.title;
+  const key='id2:'+s.artist+'|'+s.title; // id2: alte (teils falsche) Treffer werden ignoriert
   if(localStorage[key])return localStorage[key];
+  // Genaue Original-Aufnahme über die ISRC-Nummer
+  if(s.isrc){
+    const j=await api('/search?type=track&limit=10&q='+encodeURIComponent('isrc:'+s.isrc));
+    const t=(j.tracks&&j.tracks.items||[]).find(x=>x&&x.id);
+    if(t)return localStorage[key]=t.id;
+  }
   const norm=x=>x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
   const artists=s.artist.split(/\s*(?:,|&| feat\.? | ft\.? | und )\s*/i).map(norm).filter(Boolean);
   const T=norm(s.title.replace(/\(.*?\)/g,''));
@@ -315,18 +327,18 @@ async function playCard(n){
 let current=0,paused=false;
 function setDisc(what,v){
   if(what==='spin')$('disc').classList.toggle('spin',v);
-  if(what==='num'){$('discNum').textContent=v||'♪';$('discTxt').textContent=v?'Karte':'bereit'}
+  $('discIco').className='ico '+($('disc').classList.contains('spin')?'pause':'play');
 }
 const BTN={
   scan:['Nächste Karte scannen',()=>scan()],
-  pause:['Pause',()=>api('/me/player/pause'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',false);paused=true;show('Pause.');actions(['ctrl','scan'])}).catch(show)],
-  resume:['Weiter',()=>api('/me/player/play'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',true);paused=false;show('Läuft! Wann kam das Lied raus?');actions(['ctrl','scan'])}).catch(show)],
-  restart:['Von vorn',()=>api('/me/player/seek?position_ms=0'+(DEV?'&device_id='+DEV:''),'PUT').then(()=>{if(paused)return BTN.resume[1]();show('Nochmal von vorn!')}).catch(show)],
+  pause:['Pause',()=>api('/me/player/pause'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',false);paused=true;show('')}).catch(show)],
+  resume:['Weiter',()=>api('/me/player/play'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show)],
+  restart:['Von vorn',()=>api('/me/player/seek?position_ms=0'+(DEV?'&device_id='+DEV:''),'PUT').then(()=>{if(paused)return BTN.resume[1]();show('')}).catch(show)],
   login:['Mit Spotify verbinden',()=>login()],
 };
 function actions(keys){$('actions').innerHTML='';keys.forEach(k=>{
   if(k==='ctrl'){const r=document.createElement('div');r.className='ctrl';
-    for(const [key,ico] of [[paused?'resume':'pause',paused?'▶':'❚❚'],['restart','↺']]){const b=document.createElement('button');b.className='ctl';b.innerHTML='<span>'+ico+'</span>'+BTN[key][0];b.onclick=BTN[key][1];r.append(b)}
+    for(const [key,ico] of [['restart','↺']]){const b=document.createElement('button');b.className='ctl';b.innerHTML='<span>'+ico+'</span>'+BTN[key][0];b.onclick=BTN[key][1];r.append(b)}
     return $('actions').append(r)}
   const b=document.createElement('button');b.onclick=BTN[k][1];
   if(k==='other'){b.className='ghost';b.textContent=BTN[k][0]}else if(k==='scan'){b.className='scanTile';b.innerHTML='<span class="ico">📷</span>'+(current?'Nächste Karte scannen':'Karte scannen')}else{b.textContent=BTN[k][0];b.className='big'}
