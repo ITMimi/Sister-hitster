@@ -88,7 +88,7 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 <textarea id="list">1993;Lucilectric;Mädchen;DED149300006
 2022;Kraftklub;Ein Song reicht;DECE72200895
 2015;Joris;Herz über Kopf;DEQ321500418
-2014;Andreas Bourani;Auf uns;DEUM71400465
+1980;Ideal;Blaue Augen;DEA629260600
 1996;Fettes Brot;Jein;DEAH91600042
 2016;Mark Forster;Wir sind groß;DEQ321600034
 2001;Seeed;Dickes B;DEA620101390
@@ -99,7 +99,7 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 2019;Apache 207;Roller;DEQ321900164
 1983;Udo Lindenberg;Sonderzug nach Pankow
 2013;Helene Fischer;Atemlos durch die Nacht;DEUM71303188
-2011;Casper;So perfekt;DEQ321100105
+1962;Conny Froboess;Zwei kleine Italiener;DEF706100066
 1982;Markus;Ich will Spaß;DEE868200035
 2003;Wir sind Helden;Denkmal;DEP240200023
 2000;Stefan Raab;Wadde hadde dudde da;DEQ980000078
@@ -107,7 +107,7 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 1987;Marius Müller-Westernhagen;Freiheit;DEA629360600
 1986;Rio Reiser;König von Deutschland;DEE868600120
 1968;Hildegard Knef;Für mich soll's rote Rosen regnen
-2013;Revolverheld;Ich lass für dich das Licht an;DEE861300464
+1978;Andrea Jürgens;Und dabei liebe ich euch beide;DEC717700001
 1984;Die Ärzte;Zu spät;DEE868400044
 2011;Tim Bendzko;Nur noch kurz die Welt retten;DEE861100047
 1979;Dschinghis Khan;Dschinghis Khan;DEC717900021
@@ -134,10 +134,10 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 1976;Peter Maffay;Und es war Sommer;DEA817600022
 2013;Alligatoah;Willst du;DEQ121319219
 2019;Juju feat. Henning May;Vermissen;DEVX51900045
-2017;Mark Forster;Sowieso;DEQ321700052
+1985;Münchener Freiheit;Ohne dich (schlaf ich heut Nacht nicht ein);DEE868500072
 1969;Michael Holm;Mendocino;DEA816900001
 1972;Juliane Werding;Am Tag, als Conny Kramer starb;DEC737100002
-2015;Sarah Connor;Wie schön du bist;DEUM71500657
+1982;Nicole;Ein bißchen Frieden;DEC718200001
 2016;Max Giesinger;80 Millionen;DELV41600001
 2013;Marteria;Kids (2 Finger an den Kopf);DEQ321300396
 2016;AnnenMayKantereit;Pocahontas;DEUM71504281
@@ -152,7 +152,7 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 2012;Deichkind;Leider geil
 1974;Udo Jürgens;Griechischer Wein;DEA817400019
 2022;Nina Chuba;Wildberry Lillet;DEE862201008
-2012;Max Herre feat. Philipp Poisel;Wolke 7;DEUM71202215
+1971;Daliah Lavi;Willst du mit mir gehn;DEF067102200
 1974;Reinhard Mey;Über den Wolken
 2004;Sido;Mein Block;DEQ020500858
 2017;Wincent Weiss;Feuerwerk;DEUM71604946
@@ -165,10 +165,10 @@ textarea{width:100%;box-sizing:border-box;height:220px}
 1984;Herbert Grönemeyer;Männer;DEC610800613
 1992;Die Fantastischen Vier;Die da!?!;DEE869200228
 2012;Die Toten Hosen;Tage wie diese;DEF241230001
-2019;Sarah Connor;Vincent;DEUM71901478
+2005;Tokio Hotel;Durch den Monsun;DEUM70500187
 2024;Shirin David;Bauch Beine Po;DECE72401327
 1998;Die Ärzte;Männer sind Schweine;DED579708640
-2015;Sido feat. Andreas Bourani;Astronaut;DEUM71501571
+2009;Jan Delay;Oh Jonny;DEUM70903106
 1975;Rudi Carrell;Wann wird's mal wieder richtig Sommer?;DEF457500504
 1993;Die Ärzte;Schrei nach Liebe;DEF089303180
 1985;Falco;Rock Me Amadeus;ATB158500018
@@ -599,7 +599,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v15';
+const VERSION='v16';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?u='+Date.now())}}).catch(()=>{});
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
