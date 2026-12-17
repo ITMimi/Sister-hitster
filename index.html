@@ -215,7 +215,7 @@ const CLIENT_ID='e8f5953c321c43198f51e47159b906b4';
 const SITE='https://itmimi.github.io/Sister-hitster/'; // Diese Adresse steht in allen QR-Codes. Nach dem Druck nie mehr ändern.
 const REDIRECT=location.origin+location.pathname;
 const $=id=>document.getElementById(id);
-function show(e,isErr){const t=e&&e.message||e;const st=$('status');st.textContent=t;st.classList.toggle('err',!!(isErr||e instanceof Error));$('msg').textContent=t;
+function show(e,isErr){if(e&&/^(AbortError|NotAllowedError|NotSupportedError)$/.test(e.name))e='Tippe auf die Platte, dann geht es los.';const t=e&&e.message||e;const st=$('status');st.textContent=t;st.classList.toggle('err',!!(isErr||e instanceof Error));$('msg').textContent=t;
   $('openSpotify').style.display=/Spotify-App/.test(t)?'':'none';if(e instanceof Error)setDisc('spin',false)}
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
 const qr=c=>SITE+'?c='+c.n;
@@ -291,8 +291,10 @@ async function play(uri,forceId){
 // Ersatz: 30-Sekunden-Ausschnitt von Deezer, spielt direkt hier im Browser (ohne Spotify)
 let MODE='spotify',curSong=null,unlocked=false;
 const CLIP=new Audio();CLIP.preload='auto';
+async function clipPlay(){try{await CLIP.play()}catch(e){if(e.name!=='AbortError')throw e;await new Promise(r=>setTimeout(r,300));CLIP.load();await CLIP.play()}}
 CLIP.onended=()=>{setDisc('spin',false);paused=true;CLIP.currentTime=0};
-function unlockAudio(){if(unlocked)return;unlocked=true;CLIP.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';CLIP.play().catch(()=>{})}
+function unlockAudio(){if(unlocked)return;unlocked=true;if(CLIP.src&&!CLIP.src.startsWith('data:'))return; // schon ein Lied geladen: nicht überschreiben
+  CLIP.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';CLIP.play().catch(()=>{})}
 function jsonp(url){return new Promise((res,rej)=>{const cb='dz'+Math.random().toString(36).slice(2),el=document.createElement('script');
   const t=setTimeout(()=>{clean();rej(Error('Deezer antwortet nicht.'))},8000);
   function clean(){clearTimeout(t);delete window[cb];el.remove()}
@@ -311,7 +313,7 @@ async function playClip(s){
   MODE='clip';
   CLIP.src=await clipUrl(s);CLIP.currentTime=0;
   actions(['ctrl','scan']);
-  try{await CLIP.play()}catch(e){setDisc('spin',false);paused=true;return show('Tippe auf die Platte, dann geht es los.')}
+  try{await clipPlay()}catch(e){setDisc('spin',false);paused=true;return show('Tippe auf die Platte, dann geht es los.')}
   setDisc('spin',true);paused=false;show('');
   $('toast').textContent='♪ Neues Lied (30 Sek.)';$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500);
 }
@@ -363,7 +365,8 @@ async function playCard(n){
   let r;
   try{r=await play('spotify:track:'+(s.id||await findTrack(s)))}catch(e){r=e}
   if(r!==true){await playClip(s).catch(e=>{throw r instanceof Error?r:e});
-    show('Spotify hat dein Handy gerade nicht gefunden, darum läuft der 30-Sekunden-Ausschnitt. Für ganze Lieder: in der Spotify-App kurz ein Lied starten.')}
+    localStorage.mode='clip';modeSwitch();
+    show('Spotify ist auf diesem Handy gerade nicht aktiv. Darum habe ich auf „30 Sek.“ umgestellt. Für ganze Lieder: Spotify-App öffnen, dort kurz ein Lied abspielen, dann oben „Ganzes Lied“ wählen.')}
 }
 // Spiel-Bildschirm
 let current=0,paused=false;
@@ -374,7 +377,7 @@ function setDisc(what,v){
 const BTN={
   scan:['Nächste Karte scannen',()=>{unlockAudio();scan()}],
   pause:['Pause',()=>MODE==='clip'?(CLIP.pause(),setDisc('spin',false),paused=true):api('/me/player/pause'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',false);paused=true;show('')}).catch(show)],
-  resume:['Weiter',()=>MODE==='clip'?CLIP.play().then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show):api('/me/player/play'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show)],
+  resume:['Weiter',()=>MODE==='clip'?clipPlay().then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show):api('/me/player/play'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show)],
   restart:['Von vorn',()=>MODE==='clip'?(CLIP.currentTime=0,BTN.resume[1]()):api('/me/player/seek?position_ms=0'+(DEV?'&device_id='+DEV:''),'PUT').then(()=>{if(paused)return BTN.resume[1]();show('')}).catch(show)],
   back:['−10 Sek.',()=>jump(-10)],
   fwd:['+10 Sek.',()=>jump(10)],
@@ -391,7 +394,7 @@ async function jump(sec){
 }
 function actions(keys){$('actions').innerHTML='';keys.forEach(k=>{
   if(k==='ctrl'){const r=document.createElement('div');r.className='ctrl';
-    for(const [key,ico] of [['back','↺'],['restart','<b class="t0">0:00</b>'],['fwd','↻']]){const b=document.createElement('button');b.className='ctl';b.innerHTML='<span>'+ico+'</span>'+BTN[key][0];b.onclick=BTN[key][1];r.append(b)}
+    for(const [key,ico] of [['back','«'],['restart','<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 3.5v5h-5"/></svg>'],['fwd','»']]){const b=document.createElement('button');b.className='ctl';b.innerHTML='<span>'+ico+'</span>'+BTN[key][0];b.onclick=BTN[key][1];r.append(b)}
     return $('actions').append(r)}
   const b=document.createElement('button');b.onclick=BTN[k][1];
   if(k==='other'){b.className='ghost';b.textContent=BTN[k][0]}else if(k==='scan'){b.className='scanTile';b.innerHTML='<span class="ico">📷</span>'+(current?'Nächste Karte scannen':'Karte scannen')}else{b.textContent=BTN[k][0];b.className='big'}
@@ -433,7 +436,7 @@ function offer(n){
 }
 // Kamera bleibt nach der ersten Freigabe an (nur ausgeblendet), damit das Handy nicht bei jedem Scan neu fragt.
 let stream,scanning=false,camOff;
-function stopScan(){scanning=false;$('scanner').classList.remove('on');clearTimeout(camOff);camOff=setTimeout(killCam,15*60*1000)}
+function stopScan(){scanning=false;$('scanner').classList.remove('on');if(stream)stream.getVideoTracks().forEach(t=>t.enabled=false);$('v').pause();clearTimeout(camOff);camOff=setTimeout(killCam,15*60*1000)}
 function killCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
 async function scan(){
   try{
@@ -445,6 +448,7 @@ async function scan(){
       stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
       v.srcObject=stream;
     }
+    stream.getVideoTracks().forEach(t=>t.enabled=true);
     await v.play();
     (function tick(){
       if(!scanning||!stream)return;
@@ -599,7 +603,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v16';
+const VERSION='v17';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?u='+Date.now())}}).catch(()=>{});
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
