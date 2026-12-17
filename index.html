@@ -270,7 +270,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function isPlayingOn(id,uri){
   for(let i=0;i<4;i++){await sleep(700);
     const st=await api('/me/player').catch(()=>({}));
-    if(st&&st.is_playing&&st.device&&st.device.id===id&&(!st.item||st.item.uri===uri))return true}
+    if(st&&st.is_playing&&st.device&&st.device.id===id&&st.item&&st.item.uri===uri)return true}
   return false}
 async function play(uri,forceId,tries=1){
   lastUri=uri;let devices=[],d;
@@ -283,6 +283,7 @@ async function play(uri,forceId,tries=1){
     if(d&&d.type==='Smartphone'){localStorage.phone=d.id;localStorage.phoneName=d.name}
     const id=d?d.id:(!forceId&&localStorage.phone)||''; // nicht in der Liste: gemerktes Handy trotzdem versuchen
     if(!id)continue;
+    if(!CLIP.paused){CLIP.pause();setDisc('spin',false);await sleep(500)} // sonst bleibt Spotify auf dem iPhone stumm
     try{await api('/me/player/play?device_id='+id,'PUT',{uris:[uri]})}catch(e){if(!/aktives Gerät/.test(e.message))throw e;continue}
     if(await isPlayingOn(id,uri)){
       DEV=id;MODE='spotify';CLIP.pause();
@@ -627,9 +628,9 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v22';
+const VERSION='v23';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
-  if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?u='+Date.now())}}).catch(()=>{});
+  if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
 if(code||qs.get('c'))history.replaceState(0,'',REDIRECT);
 if(code)token({grant_type:'authorization_code',code,redirect_uri:REDIRECT,code_verifier:localStorage.v}).then(()=>offer(pending)).catch(e=>{show(e);actions(['login'])});
