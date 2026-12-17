@@ -266,7 +266,7 @@ async function play(uri,forceId){
   const d=forceId?devices.find(x=>x.id===forceId):(phones.find(x=>x.is_active)||phones[0]);
   if(!d){
     const other=devices.find(x=>x.is_active)||devices[0];
-    show('Öffne kurz die Spotify-App auf diesem Handy, komm hierher zurück und tippe auf die Platte.',true);
+    show('Spotify findet dieses Handy noch nicht. Öffne die Spotify-App, starte dort kurz irgendein Lied, komm zurück und tippe auf die Platte. Tipp: Spotify auf dem Laptop ganz schließen.',true);
     $('openSpotify').style.display='';
     if(other)BTN.other=['Stattdessen auf „'+other.name+'“ abspielen',()=>play(uri,other.id).catch(show)];
     actions(other?['scan','other']:['scan']);
@@ -527,7 +527,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v7';
+const VERSION='v8';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?u='+Date.now())}}).catch(()=>{});
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
