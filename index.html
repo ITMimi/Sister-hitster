@@ -73,6 +73,7 @@ textarea{width:100%;box-sizing:border-box;height:220px}
   <div class="row" id="actions"></div>
   <a class="btn" id="openSpotify" href="spotify:" style="display:none">Spotify-App öffnen</a>
   <div id="scanner"><video id="v" playsinline muted></video><div class="frame"></div><p class="hint">Halte den QR-Code der Karte in den Rahmen</p><button class="close" onclick="stopScan()">Abbrechen</button></div>
+  <pre id="dlog" style="display:none;white-space:pre-wrap;font-size:11px;text-align:left;background:#0005;border-radius:12px;padding:10px;max-height:40svh;overflow:auto;user-select:text"></pre>
   <details class="rules"><summary>So geht's</summary>
     <p>1. Karte mit der Handy-Kamera oder hier mit „Karte scannen“ einscannen. Das Lied startet (oben wählen: 30-Sekunden-Ausschnitt oder ganzes Lied über Spotify).<br>
     2. Raten: Wann kam das Lied raus? Leg die Karte an die richtige Stelle in deiner Zeitleiste.<br>
@@ -215,6 +216,10 @@ const CLIENT_ID='e8f5953c321c43198f51e47159b906b4';
 const SITE='https://itmimi.github.io/Sister-hitster/'; // Diese Adresse steht in allen QR-Codes. Nach dem Druck nie mehr ändern.
 const REDIRECT=location.origin+location.pathname;
 const $=id=>document.getElementById(id);
+// Diagnose: mit ?debug=1 einschalten, ?debug=0 aus. Zeigt unten, was mit Spotify passiert.
+const T0=Date.now();
+function dlog(t){if(localStorage.debug!=='1')return;const el=$('dlog');if(!el)return;el.style.display='';
+  el.textContent+=((Date.now()-T0)/1000).toFixed(1)+'s '+t+'\n';el.scrollTop=1e6}
 function show(e,isErr){if(e&&/^(AbortError|NotAllowedError|NotSupportedError)$/.test(e.name))e='Tippe auf die Platte, dann geht es los.';const t=e&&e.message||e;const st=$('status');st.textContent=t;st.classList.toggle('err',!!(isErr||e instanceof Error));$('msg').textContent=t;
   $('openSpotify').style.display=/Spotify-App/.test(t)?'':'none';if(e instanceof Error)setDisc('spin',false)}
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
@@ -247,6 +252,11 @@ async function api(path,method='GET',body,tries=0){
   if(!localStorage.r)throw Error('Bitte zuerst anmelden.');
   if(Date.now()>+localStorage.exp)await token({grant_type:'refresh_token',refresh_token:localStorage.r});
   const r=await fetch('https://api.spotify.com/v1'+path,{method,headers:{Authorization:'Bearer '+localStorage.t,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+  {let info='';try{const c=r.clone();const j=await c.json();
+     if(j.devices)info=' Geräte: '+(j.devices.map(x=>x.name+'/'+x.type+(x.is_active?'/aktiv':'')).join(', ')||'keine');
+     else if('is_playing'in j)info=' spielt='+j.is_playing+' auf='+(j.device&&j.device.name)+' song='+(j.item&&j.item.name);
+     else if(j.error)info=' '+j.error.message}catch(e){}
+   if(!path.startsWith('/search'))dlog(method+' '+path.split('?')[0]+' → '+r.status+info)}
   if(r.status===429){
     const j=await r.json().catch(()=>({}));
     if(JSON.stringify(j).includes('QUOTA_EXCEEDED'))throw Error('Spotify-Limit für heute erreicht. Bitte später nochmal versuchen.');
@@ -286,12 +296,12 @@ async function play(uri,forceId,tries=1){
     if(!CLIP.paused){CLIP.pause();setDisc('spin',false);await sleep(500)} // sonst bleibt Spotify auf dem iPhone stumm
     try{await api('/me/player/play?device_id='+id,'PUT',{uris:[uri]})}catch(e){if(!/aktives Gerät/.test(e.message))throw e;continue}
     if(await isPlayingOn(id,uri)){
-      DEV=id;MODE='spotify';CLIP.pause();
+      DEV=id;MODE='spotify';CLIP.pause();dlog('→ läuft auf Spotify');
       $('toast').textContent='♪ Ganzes Lied · '+(d&&d.name||localStorage.phoneName||'Handy');$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500);
       setDisc('spin',true);paused=false;show('');actions(['ctrl','scan']);
       return true}
   }
-  d=null;
+  d=null;dlog('→ Spotify spielt nicht, nehme 30 Sek.');
   if(curSong)return 'nophone';
   if(!d){
     const other=devices.find(x=>x.is_active)||devices[0];
@@ -369,6 +379,7 @@ async function findTrack(s){
   return localStorage[key]=best.id;
 }
 async function playCard(n,tries=1){
+  dlog('Karte '+n+' · Modus '+WANT()+' · Versuche '+tries);
   if(tries===1)WAKE=0; // neue Karte: altes „Spotify wecken“ vergessen
   const s=songs()[n-1];
   if(!s)return show('Karte '+n+' gibt es nicht.');
@@ -386,7 +397,7 @@ async function playCard(n,tries=1){
 }
 // Zurück aus der Spotify-App: Lied jetzt ganz abspielen
 let WAKE=0;
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!WAKE||WANT()!=='spotify')return;
+document.addEventListener('visibilitychange',()=>{dlog('Seite '+document.visibilityState);if(document.visibilityState!=='visible'||!WAKE||WANT()!=='spotify')return;
   const n=WAKE;WAKE=0;show('Spotify wird gestartet …');playCard(n,6).catch(show)});
 // Spiel-Bildschirm
 let current=0,paused=false;
@@ -630,9 +641,10 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v24';
+const VERSION='v25';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
+{const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
 if(code||qs.get('c'))history.replaceState(0,'',REDIRECT);
 if(code)token({grant_type:'authorization_code',code,redirect_uri:REDIRECT,code_verifier:localStorage.v}).then(()=>offer(pending)).catch(e=>{show(e);actions(['login'])});
