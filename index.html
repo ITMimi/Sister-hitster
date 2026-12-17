@@ -394,11 +394,13 @@ function setDisc(what,v){
   if(what==='spin')$('disc').classList.toggle('spin',v);
   $('discIco').className='ico '+($('disc').classList.contains('spin')?'pause':'play');
 }
+const asleep=e=>/aktives Gerät/.test(e&&e.message||'');
+const again=e=>{if(asleep(e)&&current)return playCard(current).catch(show);show(e)};
 const BTN={
   scan:['Nächste Karte scannen',()=>{unlockAudio();scan()}],
   pause:['Pause',()=>MODE==='clip'?(CLIP.pause(),setDisc('spin',false),paused=true):api('/me/player/pause'+(DEV?'?device_id='+DEV:''),'PUT').catch(e=>{if(!/aktives Gerät/.test(e.message))throw e}).then(()=>{setDisc('spin',false);paused=true;show('')}).catch(show)],
-  resume:['Weiter',()=>MODE==='clip'?clipPlay().then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show):api('/me/player/play'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show)],
-  restart:['Von vorn',()=>MODE==='clip'?(CLIP.currentTime=0,BTN.resume[1]()):api('/me/player/seek?position_ms=0'+(DEV?'&device_id='+DEV:''),'PUT').then(()=>{if(paused)return BTN.resume[1]();show('')}).catch(show)],
+  resume:['Weiter',()=>MODE==='clip'?clipPlay().then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show):api('/me/player/play'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',true);paused=false;show('')}).catch(again)],
+  restart:['Von vorn',()=>MODE==='clip'?(CLIP.currentTime=0,BTN.resume[1]()):api('/me/player/seek?position_ms=0'+(DEV?'&device_id='+DEV:''),'PUT').then(()=>{if(paused)return BTN.resume[1]();show('')}).catch(again)],
   back:['−10 Sek.',()=>jump(-10)],
   fwd:['+10 Sek.',()=>jump(10)],
   login:['Mit Spotify verbinden',()=>login()],
@@ -410,7 +412,7 @@ async function jump(sec){
     const st=await api('/me/player');
     const pos=Math.max(0,((st&&st.progress_ms)||0)+sec*1000);
     await api('/me/player/seek?position_ms='+pos+(DEV?'&device_id='+DEV:''),'PUT');
-  }catch(e){show(e)}
+  }catch(e){again(e)}
 }
 function actions(keys){$('actions').innerHTML='';keys.forEach(k=>{
   if(k==='ctrl'){const r=document.createElement('div');r.className='ctrl';
@@ -628,7 +630,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v23';
+const VERSION='v24';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
