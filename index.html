@@ -16,7 +16,10 @@ body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:16px;backgr
 .vinyl.spin{animation:spin 3s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 #status{min-height:3em;font-size:1.15rem;line-height:1.4;max-width:360px}
 #status.err{color:#ffb3c6}
-.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.row{display:flex;gap:12px;flex-direction:column;align-items:center;width:100%}
+.ctrl{display:flex;gap:12px;justify-content:center;width:100%;max-width:360px}
+.ctl{flex:1;margin:0;background:rgba(255,255,255,.12);color:#fff;padding:14px 10px;border-radius:18px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.ctl span{font-size:1.4rem;line-height:1}
 .big{font-size:1.2rem;padding:18px 28px;min-width:240px}
 .ghost{background:transparent;color:#fff;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35)}
 a.btn{display:inline-block;text-decoration:none;font-weight:700;padding:14px 18px;border-radius:99px;background:#1ed760;color:#000}
@@ -248,13 +251,26 @@ async function api(path,method='GET',body,tries=0){
   const t=await r.text();
   try{return JSON.parse(t)}catch{return{}}
 }
-async function play(uri){
+// Abspielen: immer auf einem Handy, nicht auf einem Laptop, der zufällig gerade Spotify offen hat.
+let lastUri='',DEV='';
+async function play(uri,forceId){
+  lastUri=uri;
   const {devices=[]}=await api('/me/player/devices');
-  const d=devices.find(x=>x.is_active)||devices.find(x=>x.type==='Smartphone')||devices[0];
-  if(!d)throw Error('Öffne kurz die Spotify-App (einfach starten), komm hierher zurück und tippe auf die Platte.');
+  const phones=devices.filter(x=>x.type==='Smartphone');
+  const d=forceId?devices.find(x=>x.id===forceId):(phones.find(x=>x.is_active)||phones[0]);
+  if(!d){
+    const other=devices.find(x=>x.is_active)||devices[0];
+    show('Öffne kurz die Spotify-App auf diesem Handy, komm hierher zurück und tippe auf die Platte.',true);
+    $('openSpotify').style.display='';
+    if(other)BTN.other=['Stattdessen auf „'+other.name+'“ abspielen',()=>play(uri,other.id).catch(show)];
+    actions(other?['scan','other']:['scan']);
+    return;
+  }
+  DEV=d.id;
   await api('/me/player/play?device_id='+d.id,'PUT',{uris:[uri]});
   setDisc('spin',true);paused=false;
-  show('Läuft! Wann kam das Lied raus? (Tippen auf die Platte = Pause)');
+  show('Läuft! Wann kam das Lied raus?');
+  actions(['ctrl','scan']);
 }
 // Song auf Spotify suchen (wenn keine ID gespeichert ist). Ergebnis wird im Browser gemerkt.
 const BAD=/\b(live|karaoke|instrumental|remix|mix|cover|acoustic|akustik|edit|version|remaster(ed)?|sped up|slowed)\b/i;
@@ -294,7 +310,6 @@ async function playCard(n){
   if(!localStorage.r){sessionStorage.card=n;return needLogin()}
   show('Karte '+n+' wird geladen …');
   await play('spotify:track:'+(s.id||await findTrack(s)));
-  actions(['scan']);
 }
 // Spiel-Bildschirm
 let current=0,paused=false;
@@ -304,18 +319,24 @@ function setDisc(what,v){
 }
 const BTN={
   scan:['Nächste Karte scannen',()=>scan()],
-  pause:['Pause',()=>api('/me/player/pause','PUT').then(()=>{setDisc('spin',false);paused=true;show('Pause. Tippe nochmal auf die Platte, dann geht es weiter.')}).catch(show)],
+  pause:['Pause',()=>api('/me/player/pause'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',false);paused=true;show('Pause.');actions(['ctrl','scan'])}).catch(show)],
+  resume:['Weiter',()=>api('/me/player/play'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',true);paused=false;show('Läuft! Wann kam das Lied raus?');actions(['ctrl','scan'])}).catch(show)],
+  restart:['Von vorn',()=>api('/me/player/seek?position_ms=0'+(DEV?'&device_id='+DEV:''),'PUT').then(()=>{if(paused)return BTN.resume[1]();show('Nochmal von vorn!')}).catch(show)],
   login:['Mit Spotify verbinden',()=>login()],
 };
-function actions(keys){$('actions').innerHTML='';keys.forEach(k=>{const b=document.createElement('button');b.onclick=BTN[k][1];
-  if(k==='scan'){b.className='scanTile';b.innerHTML='<span class="ico">📷</span>'+(current?'Nächste Karte scannen':'Karte scannen')}else{b.textContent=BTN[k][0];b.className='big'}
+function actions(keys){$('actions').innerHTML='';keys.forEach(k=>{
+  if(k==='ctrl'){const r=document.createElement('div');r.className='ctrl';
+    for(const [key,ico] of [[paused?'resume':'pause',paused?'▶':'❚❚'],['restart','↺']]){const b=document.createElement('button');b.className='ctl';b.innerHTML='<span>'+ico+'</span>'+BTN[key][0];b.onclick=BTN[key][1];r.append(b)}
+    return $('actions').append(r)}
+  const b=document.createElement('button');b.onclick=BTN[k][1];
+  if(k==='other'){b.className='ghost';b.textContent=BTN[k][0]}else if(k==='scan'){b.className='scanTile';b.innerHTML='<span class="ico">📷</span>'+(current?'Nächste Karte scannen':'Karte scannen')}else{b.textContent=BTN[k][0];b.className='big'}
   $('actions').append(b)});
   $('conn').textContent=localStorage.r?'✓ Mit Spotify verbunden':''}
 function needLogin(){show('Einmal mit Spotify (Premium) verbinden, dann geht es los.');actions(['login'])}
 function mainAction(){
   if(!localStorage.r)return needLogin();
   if($('disc').classList.contains('spin'))return BTN.pause[1]();
-  if(paused&&current){paused=false;return api('/me/player/play','PUT').then(()=>{setDisc('spin',true);show('Läuft! Wann kam das Lied raus?')}).catch(show)}
+  if(paused&&current)return BTN.resume[1]();
   if(current)return playCard(current).catch(show);
   scan();
 }
