@@ -264,6 +264,7 @@ async function play(uri,forceId){
   const {devices=[]}=await api('/me/player/devices');
   const phones=devices.filter(x=>x.type==='Smartphone');
   const d=forceId?devices.find(x=>x.id===forceId):(phones.find(x=>x.is_active)||phones[0]);
+  if(!d&&curSong)return 'nophone';
   if(!d){
     const other=devices.find(x=>x.is_active)||devices[0];
     show('Spotify findet dieses Handy noch nicht. Öffne die Spotify-App, starte dort kurz irgendein Lied, komm zurück und tippe auf die Platte. Tipp: Spotify auf dem Laptop ganz schließen.',true);
@@ -274,10 +275,39 @@ async function play(uri,forceId){
   }
   DEV=d.id;
   await api('/me/player/play?device_id='+d.id,'PUT',{uris:[uri]});
+  MODE='spotify';CLIP.pause();
   {$('toast').textContent='♪ Läuft auf '+d.name;$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500)}
   setDisc('spin',true);paused=false;
   show('');
   actions(['ctrl','scan']);
+  return true;
+}
+// Ersatz: 30-Sekunden-Ausschnitt von Deezer, spielt direkt hier im Browser (ohne Spotify)
+let MODE='spotify',curSong=null,unlocked=false;
+const CLIP=new Audio();CLIP.preload='auto';
+CLIP.onended=()=>{setDisc('spin',false);paused=true;CLIP.currentTime=0};
+function unlockAudio(){if(unlocked)return;unlocked=true;CLIP.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';CLIP.play().catch(()=>{})}
+function jsonp(url){return new Promise((res,rej)=>{const cb='dz'+Math.random().toString(36).slice(2),el=document.createElement('script');
+  const t=setTimeout(()=>{clean();rej(Error('Deezer antwortet nicht.'))},8000);
+  function clean(){clearTimeout(t);delete window[cb];el.remove()}
+  window[cb]=j=>{clean();res(j)};el.onerror=()=>{clean();rej(Error('Deezer nicht erreichbar.'))};
+  el.src=url+(url.includes('?')?'&':'?')+'output=jsonp&callback='+cb;document.head.append(el)})}
+async function clipUrl(s){
+  if(s.isrc){const j=await jsonp('https://api.deezer.com/track/isrc:'+s.isrc);if(j&&j.preview)return j.preview}
+  const main=s.artist.split(/ feat| &|,/)[0].trim(),base=s.title.replace(/\(.*?\)/g,'').trim();
+  for(const q of ['artist:"'+main+'" track:"'+base+'"',base+' '+main]){
+    const j=await jsonp('https://api.deezer.com/search?limit=15&q='+encodeURIComponent(q));
+    const t=(j.data||[]).find(x=>x.preview&&!(BAD.test(x.title)&&!BAD.test(s.title)));
+    if(t)return t.preview}
+  throw Error('Für diese Karte gibt es leider keinen Ausschnitt.');
+}
+async function playClip(s){
+  MODE='clip';
+  CLIP.src=await clipUrl(s);CLIP.currentTime=0;
+  actions(['ctrl','scan']);
+  try{await CLIP.play()}catch(e){setDisc('spin',false);paused=true;return show('Tippe auf die Platte, dann geht es los.')}
+  setDisc('spin',true);paused=false;show('');
+  $('toast').textContent='♪ Läuft hier (30 Sekunden)';$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500);
 }
 // Song auf Spotify suchen (wenn keine ID gespeichert ist). Ergebnis wird im Browser gemerkt.
 const BAD=/\b(live|karaoke|instrumental|remix|mix|cover|acoustic|akustik|edit|version|remaster(ed)?|sped up|slowed|unplugged|mtv|neuproduktion|director|coming home|immer noch|re-?recorded|(19|20)\d\d)\b/i;
@@ -322,7 +352,10 @@ async function playCard(n){
   current=n;setDisc('num',n);
   if(!localStorage.r){sessionStorage.card=n;return needLogin()}
   show('Karte '+n+' wird geladen …');
-  await play('spotify:track:'+(s.id||await findTrack(s)));
+  curSong=s;
+  let r;
+  try{r=await play('spotify:track:'+(s.id||await findTrack(s)))}catch(e){r=e}
+  if(r!==true)await playClip(s).catch(e=>{throw r instanceof Error?r:e});
 }
 // Spiel-Bildschirm
 let current=0,paused=false;
@@ -331,10 +364,10 @@ function setDisc(what,v){
   $('discIco').className='ico '+($('disc').classList.contains('spin')?'pause':'play');
 }
 const BTN={
-  scan:['Nächste Karte scannen',()=>scan()],
-  pause:['Pause',()=>api('/me/player/pause'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',false);paused=true;show('')}).catch(show)],
-  resume:['Weiter',()=>api('/me/player/play'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show)],
-  restart:['Von vorn',()=>api('/me/player/seek?position_ms=0'+(DEV?'&device_id='+DEV:''),'PUT').then(()=>{if(paused)return BTN.resume[1]();show('')}).catch(show)],
+  scan:['Nächste Karte scannen',()=>{unlockAudio();scan()}],
+  pause:['Pause',()=>MODE==='clip'?(CLIP.pause(),setDisc('spin',false),paused=true):api('/me/player/pause'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',false);paused=true;show('')}).catch(show)],
+  resume:['Weiter',()=>MODE==='clip'?CLIP.play().then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show):api('/me/player/play'+(DEV?'?device_id='+DEV:''),'PUT').then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show)],
+  restart:['Von vorn',()=>MODE==='clip'?(CLIP.currentTime=0,BTN.resume[1]()):api('/me/player/seek?position_ms=0'+(DEV?'&device_id='+DEV:''),'PUT').then(()=>{if(paused)return BTN.resume[1]();show('')}).catch(show)],
   login:['Mit Spotify verbinden',()=>login()],
 };
 function actions(keys){$('actions').innerHTML='';keys.forEach(k=>{
@@ -347,6 +380,7 @@ function actions(keys){$('actions').innerHTML='';keys.forEach(k=>{
   $('conn').textContent=localStorage.r?'✓ Mit Spotify verbunden':''}
 function needLogin(){show('Einmal mit Spotify (Premium) verbinden, dann geht es los.');actions(['login'])}
 function mainAction(){
+  unlockAudio();
   if(!localStorage.r)return needLogin();
   if($('disc').classList.contains('spin'))return BTN.pause[1]();
   if(paused&&current)return BTN.resume[1]();
@@ -527,7 +561,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v8';
+const VERSION='v9';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?u='+Date.now())}}).catch(()=>{});
 const qs=new URLSearchParams(location.search),code=qs.get('code'),pending=qs.get('c')||sessionStorage.card;
