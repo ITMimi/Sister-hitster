@@ -29,7 +29,12 @@ a.btn{display:inline-block;text-decoration:none;font-weight:700;padding:14px 18p
 h1{font-size:2.2rem;margin:.2em 0}
 button{font:inherit;font-weight:700;padding:14px 18px;margin:4px 4px 4px 0;border:0;border-radius:99px;background:#ffd23f;color:#1d1148}
 textarea{width:100%;box-sizing:border-box;height:220px}
-video{width:100%;max-width:420px;border-radius:16px;display:none}
+#scanner{position:fixed;inset:0;z-index:50;background:#000;display:none;flex-direction:column;align-items:center;justify-content:center}
+#scanner.on{display:flex}
+#scanner video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#scanner .frame{position:relative;width:min(70vw,320px);aspect-ratio:1;border-radius:28px;box-shadow:0 0 0 100vmax rgba(0,0,0,.55);border:4px solid #ffd23f}
+#scanner .hint{position:relative;margin-top:26px;font-size:1.2rem;font-weight:700;text-align:center;padding:0 20px}
+#scanner .close{position:absolute;bottom:max(28px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#fff;color:#1d1148;min-width:200px}
 #msg{min-height:1.5em;font-size:1.1rem}
 .page{display:grid;grid-template-columns:repeat(3,50mm);grid-auto-rows:90mm;gap:0;justify-content:center;background:#fff;color:#000;break-after:page;padding:2mm 0}
 .c{box-sizing:border-box;width:50mm;height:90mm;outline:.2mm dashed #999;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow:hidden}
@@ -53,7 +58,7 @@ video{width:100%;max-width:420px;border-radius:16px;display:none}
   <p id="status"></p>
   <div class="row" id="actions"></div>
   <a class="btn" id="openSpotify" href="spotify:" style="display:none">Spotify-App öffnen</a>
-  <video id="v" playsinline muted></video>
+  <div id="scanner"><video id="v" playsinline muted></video><div class="frame"></div><p class="hint">Halte den QR-Code der Karte in den Rahmen</p><button class="close" onclick="stopScan()">Abbrechen</button></div>
   <details class="rules"><summary>So geht's</summary>
     <p>1. Karte mit der Handy-Kamera oder hier mit „Karte scannen“ einscannen. Das Lied startet in Spotify.<br>
     2. Raten: Wann kam das Lied raus? Leg die Karte an die richtige Stelle in deiner Zeitleiste.<br>
@@ -260,21 +265,25 @@ async function findTrack(s){
   const artists=s.artist.split(/\s*(?:,|&| feat\.? | ft\.? | und )\s*/i).map(norm).filter(Boolean);
   const T=norm(s.title.replace(/\(.*?\)/g,''));
   const score=t=>{
-    const names=t.artists.map(a=>norm(a.name)),tn=norm(t.name);
+    if(!t||!t.id)return -1;
+    const names=(t.artists||[]).map(a=>norm(a.name||'')),tn=norm(t.name||''),al=t.album||{};
     let p=0;
     if(artists.some(A=>names.some(n=>n===A||n.includes(A)||A.includes(n))))p+=10;else return -1;
     if(tn===T||tn.startsWith(T))p+=5;else if(tn.includes(T)||T.includes(tn))p+=2;else return -1;
     if(BAD.test(t.name)&&!BAD.test(s.title))p-=4;
-    if(/greatest|best of|hits|live/i.test(t.album.name))p-=1;
-    if(String(t.album.release_date).startsWith(s.year))p+=3;
-    return p+t.popularity/100;
+    if(/greatest|best of|hits|live/i.test(al.name||''))p-=1;
+    if(String(al.release_date||'').startsWith(s.year))p+=3;
+    return p+(+t.popularity||0)/100; // Spotify liefert "popularity" bei Personal-Apps nicht mehr
   };
-  let best=null;
-  for(const q of ['track:'+s.title+' artist:'+s.artist.split(/ feat| &|,/)[0],s.title+' '+s.artist]){
+  let best=null,first=null;
+  for(const q of ['track:'+s.title.replace(/\(.*?\)/g,'').trim()+' artist:'+s.artist.split(/ feat| &|,/)[0],s.title+' '+s.artist,T+' '+artists[0]]){
     const j=await api('/search?type=track&limit=10&q='+encodeURIComponent(q));
-    for(const t of j.tracks.items){const sc=score(t);if(sc>=0&&(!best||sc>best.sc))best={sc,id:t.id}}
+    const items=(j.tracks&&j.tracks.items||[]).filter(Boolean);
+    first=first||items[0];
+    for(const t of items){const sc=score(t);if(sc>=0&&(!best||sc>best.sc))best={sc,id:t.id}}
     if(best)break;
   }
+  if(!best&&first)best={id:first.id}; // Notlösung: bester Suchtreffer von Spotify
   if(!best)throw Error('Den Song von Karte '+s.n+' finde ich auf Spotify gerade nicht. Nächste Karte!');
   return localStorage[key]=best.id;
 }
@@ -317,26 +326,29 @@ function offer(n){
   playCard(+n).catch(e=>{show(e);setDisc('num',n);actions(['scan'])});
 }
 let stream;
+function stopScan(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('scanner').classList.remove('on')}
 async function scan(){
   try{
     const v=$('v'),cv=document.createElement('canvas'),x=cv.getContext('2d',{willReadFrequently:true});
-    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
     setDisc('spin',false);
-    v.srcObject=stream;v.style.display='block';await v.play();show('QR-Code der Karte vor die Kamera halten');
+    $('scanner').classList.add('on');
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    v.srcObject=stream;await v.play();
     (function tick(){
+      if(!stream)return;
       if(v.videoWidth){
         cv.width=v.videoWidth;cv.height=v.videoHeight;x.drawImage(v,0,0);
         const q=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);
         const c=q&&q.data.match(/[?&]c=(\d+)/);
         const m=q&&q.data.match(/(?:spotify:track:|open\.spotify\.com\/(?:intl-[a-z]+\/)?track\/)([A-Za-z0-9]+)/);
         if(c||m){
-          stream.getTracks().forEach(t=>t.stop());v.style.display='none';
+          stopScan();if(navigator.vibrate)navigator.vibrate(80);
           (c?playCard(+c[1]):play('spotify:track:'+m[1])).catch(show);return;
         }
       }
       requestAnimationFrame(tick);
     })();
-  }catch(e){show('Kamera nicht verfügbar. Scanne die Karte einfach mit der normalen Handy-Kamera.',true)}
+  }catch(e){stopScan();show('Kamera nicht verfügbar. Scanne die Karte einfach mit der normalen Handy-Kamera.',true)}
 }
 async function build(){
   try{
