@@ -455,7 +455,8 @@ const CLIP=new Audio();CLIP.preload='auto';
 async function clipPlay(){try{await CLIP.play()}catch(e){if(e.name!=='AbortError')throw e;await new Promise(r=>setTimeout(r,300));CLIP.load();await CLIP.play()}}
 CLIP.onended=()=>{setDisc('spin',false);paused=true;CLIP.currentTime=0};
 // Mit Spotify-Anmeldung nie: schon ein stummer Ton im Browser hält auf dem iPhone Spotify an (danach schläft es)
-function unlockAudio(){sdkActivate();if(unlocked||(localStorage.r&&!sdkMaybe()))return; // Browser-Player: Spotify-App ist nicht im Spiel, Freischalten schadet nichtunlocked=true;if(CLIP.src&&!CLIP.src.startsWith('data:'))return; // schon ein Lied geladen: nicht überschreiben
+function unlockAudio(){if(WANT()==='spotify')sdkActivate(); // nur bei „Ganzes Lied“: im 30-Sek.-Modus unterbricht das auf dem iPhone den Ausschnitt
+  if(unlocked||(localStorage.r&&!sdkMaybe()))return; // Browser-Player: Spotify-App ist nicht im Spiel, Freischalten schadet nichtunlocked=true;if(CLIP.src&&!CLIP.src.startsWith('data:'))return; // schon ein Lied geladen: nicht überschreiben
   CLIP.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';CLIP.play().catch(()=>{})}
 function jsonp(url){return new Promise((res,rej)=>{const cb='dz'+Math.random().toString(36).slice(2),el=document.createElement('script');
   const t=setTimeout(()=>{clean();rej(Error('Deezer antwortet nicht.'))},8000);
@@ -870,7 +871,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v40';
+const VERSION='v41';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 {const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}

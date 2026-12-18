@@ -39,7 +39,7 @@ window.fetch=async(url,o={})=>{url=String(url);
 // Browser-Player (Web Playback SDK)
 window.Spotify={Player:class{constructor(o){this.l={};M.pl=this}addListener(e,cb){this.l[e]=cb}
   connect(){setTimeout(()=>{if(M.authError||M.authWarn)this.l.authentication_error({message:'Invalid token scopes.'});if(M.authError)return;M.sdkId=M.sdkId||'SDK';this.l.ready({device_id:M.sdkId})},200);return Promise.resolve(true)}
-  activateElement(){M.sdkAct=true} // streng: hilft nach einem Deezer-Ausschnitt nicht, nur resume() direkt im Antippen
+  activateElement(){M.sdkAct=true;if(M.gesture)M.actInTap=true} // streng: hilft nach einem Deezer-Ausschnitt nicht, nur resume() direkt im Antippen
   async pause(){M.st.pos=M.prog();if(M.st.dev===M.sdkId)M.st.playing=false}
   async resume(){if(M.st.dev!==M.sdkId)return;if(M.gesture){M.clipBroke=false;M.sdkAct=true}if(M.sdkSound()){M.st.t=Date.now();M.st.playing=true}}
   async seek(ms){if(M.st.dev===M.sdkId){M.st.pos=ms;M.st.t=Date.now()}}
@@ -53,7 +53,10 @@ Element.prototype.append=function(...els){for(const el of els){
 // Ton im Browser: iPhone hält dabei die Spotify-App an und (streng) verliert der Browser-Player sein Ton-Recht
 const fakePaused=new WeakMap();
 Object.defineProperty(HTMLMediaElement.prototype,'paused',{get(){return fakePaused.has(this)?fakePaused.get(this):true}});
-HTMLMediaElement.prototype.play=function(){const real=this.src&&!this.src.startsWith('data:');fakePaused.set(this,false);
+HTMLMediaElement.prototype.play=function(){const real=this.src&&!this.src.startsWith('data:');
+  if(M.iosAudio&&M.actInTap)return Promise.reject(new DOMException('interrupted','AbortError')); // iPhone: Browser-Player-Aufwecken unterbricht den Ausschnitt
+  if(M.iosAudio&&!M.gesture)return Promise.reject(new DOMException('not allowed','NotAllowedError')); // iPhone: Ton nur direkt im Antippen
+  fakePaused.set(this,false);
   if(real){M.clipPlays=(M.clipPlays||0)+1;if(M.st.dev==='IPH'&&M.st.playing){M.st.pos=M.prog();M.st.playing=false}
     if(M.st.playing&&M.st.dev===M.sdkId)M.double=(M.double||0)+1;M.clipBroke=true}
   this.dispatchEvent(new Event('playing'));return Promise.resolve()};
@@ -76,7 +79,7 @@ async function boot({login=true,mode='spotify',pre='',scope='user-modify-playbac
   await new Promise(r=>{f.onload=r;f.srcdoc=html});
   const w=f.contentWindow;await sleep(600);return w}
 // Antippen (wie ein echter Finger: der Browser darf in diesem Moment Ton machen)
-function tap(w,fn){w.M.gesture=true;try{fn()}finally{w.M.gesture=false}}
+function tap(w,fn){w.M.gesture=true;w.M.actInTap=false;try{fn()}finally{w.M.gesture=false;w.M.actInTap=false}}
 const el=(w,sel)=>w.document.querySelector(sel);
 const toggle=(w,i)=>w.document.querySelectorAll('#conn button')[i]; // 0 = 30 Sek., 1 = Ganzes Lied
 const state=w=>({dev:w.M.st.dev,uri:w.M.st.uri,playing:w.M.st.playing,pos:Math.round(w.M.prog()/1000),spin:el(w,'#disc').classList.contains('spin'),
@@ -143,6 +146,10 @@ test('Von vorn'+(pausedFirst?' (aus Pause)':'')+': Lied und Balken stehen wieder
   return [s.playing&&s.pos<=3&&bar<=3,{...s,bar,ptime:w.document.getElementById('ptime').textContent}]});
 test('Von vorn beim 30-Sek.-Ausschnitt',async()=>{const w=await boot({mode:'clip'});await scanCard(w,5);w.eval('CLIP.currentTime=20');
   tap(w,()=>w.eval("BTN.restart[1]()"));await sleep(400);const t=w.eval('CLIP.currentTime');return [t<1&&state(w).clipPlaying,{t}]});
+test('Ganzes Lied → 30 Sek. → Pause → Weiter (iPhone)',async()=>{const w=await boot();await scanCard(w,5);
+  tap(w,()=>toggle(w,0).click());await sleep(800);tap(w,()=>w.eval('mainAction()'));await sleep(300);const a=state(w);
+  w.M.iosAudio=true;tap(w,()=>w.eval('mainAction()'));await sleep(800);const b=state(w);
+  return [!a.clipPlaying&&!a.spin&&!b.status.includes('Tippe')&&b.clipPlaying&&b.spin&&!b.playing,{a,b}]});
 // ---------- Ausführen ----------
 (async()=>{SRC=await fetch(new URLSearchParams(location.search).get('src')||'../index.html',{cache:'no-store'}).then(r=>r.text());
   const out=document.getElementById('out');let ok=0;window.RESULTS=[];
