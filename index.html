@@ -748,6 +748,19 @@ function stopScan(){scanning=false;CAMTRY=0;$('scanner').classList.remove('on');
 function killCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
 // iPhone: nach einem Ausflug in eine andere App (z. B. Spotify) ist die Kamera oft nur noch schwarz. Darum dann frisch anfordern.
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&!scanning)killCam()});
+// Genauer sagen, warum die Kamera nicht geht
+function camMsg(e){
+  const n=e&&e.name||'';
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
+    return 'Hier darf die Seite die Kamera nicht nutzen. Öffne sie direkt in Safari oder Chrome (Menü ⋯ → „Im Browser öffnen“). Bis dahin: Karte mit der normalen Handy-Kamera scannen.';
+  if(n==='NotAllowedError'||n==='SecurityError')
+    return /iPhone|iPad/.test(navigator.userAgent)
+      ? 'Die Kamera ist für diese Seite nicht erlaubt. Tippe oben in der Adressleiste auf „aA“ → Website-Einstellungen → Kamera → Erlauben. Dann nochmal „Nächste Karte scannen“.'
+      : 'Die Kamera ist für diese Seite nicht erlaubt. Tippe oben links neben der Adresse auf das Schloss/Einstellungs-Symbol → Berechtigungen → Kamera → Erlauben. Dann nochmal „Nächste Karte scannen“.';
+  if(n==='NotReadableError'||n==='AbortError')
+    return 'Die Kamera wird gerade von einer anderen App benutzt. Schließ die kurz und tippe nochmal auf „Nächste Karte scannen“.';
+  return 'Kamera nicht verfügbar. Scanne die Karte einfach mit der normalen Handy-Kamera.';
+}
 async function scan(){
   try{
     const v=$('v'),cv=document.createElement('canvas'),x=cv.getContext('2d',{willReadFrequently:true});
@@ -776,7 +789,7 @@ async function scan(){
       }
       requestAnimationFrame(tick);
     })();
-  }catch(e){stopScan();killCam();show('Kamera nicht verfügbar. Scanne die Karte einfach mit der normalen Handy-Kamera.',true)}
+  }catch(e){stopScan();killCam();dlog('Kamera-Fehler: '+(e&&e.name)+' '+(e&&e.message));show(camMsg(e),true)}
 }
 async function build(){
   try{
@@ -915,7 +928,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v43';
+const VERSION='v44';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 {const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}
