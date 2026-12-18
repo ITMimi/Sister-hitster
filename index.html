@@ -613,12 +613,18 @@ const BTN={
   scan:['Nächste Karte scannen',()=>{unlockAudio();scan()}],
   pause:['Pause',()=>MODE==='clip'?(CLIP.pause(),setDisc('spin',false),paused=true):spPause().catch(show)],
   resume:['Weiter',()=>MODE==='clip'?clipPlay().then(()=>{setDisc('spin',true);paused=false;show('')}).catch(show):spResume().catch(show)],
-  restart:['Von vorn',()=>MODE==='clip'?(CLIP.currentTime=0,BTN.resume[1]()):(paused?spResume(0):api('/me/player/seek?position_ms=0&device_id='+DEV,'PUT').catch(()=>spResume(0))).catch(show)],
+  restart:['Von vorn',()=>MODE==='clip'?(CLIP.currentTime=0,BTN.resume[1]()):restartSong().catch(show)],
   back:['−10 Sek.',()=>jump(-10)],
   fwd:['+10 Sek.',()=>jump(10)],
   login:['Mit Spotify verbinden',()=>login()],
   relogin:['Neu mit Spotify verbinden',()=>{['r','exp','t','scope'].forEach(k=>delete localStorage[k]);login()}],
 };
+// Von vorn: Lied auf 0 und auch die mitgerechnete Stelle (Balken) auf 0
+async function restartSong(){
+  if(saved)saved.pos=0;
+  if(paused||!DEV||!PROG)return spResume(0);
+  watchEnd({item:{duration_ms:PROG.dur},progress_ms:0});
+  await api('/me/player/seek?position_ms=0&device_id='+DEV,'PUT').catch(()=>spResume(0))}
 // 10 Sekunden vor/zurück
 async function jump(sec){
   try{
@@ -864,7 +870,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v39';
+const VERSION='v40';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 {const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}

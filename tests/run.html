@@ -136,6 +136,13 @@ test('Spotify meldet „Invalid token scopes“, Browser-Player wird trotzdem be
   return [s.dev==='SDK'&&s.playing&&s.spin&&noWake(s),s]});
 test('Sperrbildschirm: kein Kartenname, kein Songtitel',async()=>{const w=await boot({mode:'clip'});await scanCard(w,19);const m=w.navigator.mediaSession&&w.navigator.mediaSession.metadata;
   const t=m?m.title+'|'+m.artist+'|'+m.album:'(keine Media Session)';return [!!m&&!/Karte|19/.test(t)&&m.artist==='Sister Hitster',{t}]});
+for(const pausedFirst of [false,true])
+test('Von vorn'+(pausedFirst?' (aus Pause)':'')+': Lied und Balken stehen wieder am Anfang',async()=>{const w=await boot();await scanCard(w,5);w.M.st.pos=90000;w.M.st.t=Date.now();w.eval('watchEnd({item:{duration_ms:200000},progress_ms:90000})');
+  if(pausedFirst){tap(w,()=>w.eval('mainAction()'));await sleep(500)}
+  tap(w,()=>w.eval("BTN.restart[1]()"));await sleep(1800);const s=state(w);const bar=Math.round(w.eval('paused?(saved?saved.pos:0):estPos()')/1000);
+  return [s.playing&&s.pos<=3&&bar<=3,{...s,bar,ptime:w.document.getElementById('ptime').textContent}]});
+test('Von vorn beim 30-Sek.-Ausschnitt',async()=>{const w=await boot({mode:'clip'});await scanCard(w,5);w.eval('CLIP.currentTime=20');
+  tap(w,()=>w.eval("BTN.restart[1]()"));await sleep(400);const t=w.eval('CLIP.currentTime');return [t<1&&state(w).clipPlaying,{t}]});
 // ---------- Ausführen ----------
 (async()=>{SRC=await fetch(new URLSearchParams(location.search).get('src')||'../index.html',{cache:'no-store'}).then(r=>r.text());
   const out=document.getElementById('out');let ok=0;window.RESULTS=[];
