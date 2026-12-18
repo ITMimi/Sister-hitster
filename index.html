@@ -86,7 +86,7 @@ textarea{width:100%;box-sizing:border-box;height:220px}
     2. Raten: Wann kam das Lied raus? Leg die Karte an die richtige Stelle in deiner Zeitleiste.<br>
     3. Umdrehen: Hinten stehen Jahr, Interpret und Titel. Richtig gelegt? Dann darfst du die Karte behalten.<br>
     Wer zuerst 10 Karten in seiner Zeitleiste hat, gewinnt.</p>
-    <p>Ganzes Lied: einmal mit Spotify Premium anmelden. Oben bei „Musik auf“ wählst du, wo es läuft: auf diesem Handy oder z. B. auf dem Laptop oder einer Box mit Spotify.</p>
+    <p>Ganzes Lied: einmal mit Spotify Premium anmelden. Die Musik kommt aus dem Handy; für eine Box einfach das Handy per Bluetooth oder AirPlay verbinden.</p>
     <p>Das ganze Lied spielt direkt auf dieser Seite. Falls das mal nicht klappt, fragt die Seite „Spotify wecken“: Spotify geht kurz auf und spielt Stille (kein Titel zu sehen). Einfach zurückwechseln, dann läuft das Lied.</p>
   </details>
 </div>
@@ -829,7 +829,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v36';
+const VERSION='v37';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 {const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}
