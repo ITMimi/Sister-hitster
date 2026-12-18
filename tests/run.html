@@ -13,12 +13,13 @@ window.M={front:false,gesture:false,sdkAct:false,sdkStrict:false,clipBroke:false
 const DUR=u=>u.includes('SIL')?600000:200000;
 M.prog=()=>{const s=M.st;return s.playing?Math.min(s.pos+(Date.now()-s.t),DUR(s.uri)):s.pos};
 const R=(c,j)=>new Response(c===204?null:JSON.stringify(j),{status:c,headers:{'Content-Type':'application/json'}});
-M.devs=()=>{const d=[];if(M.appListed!==false)d.push({id:'IPH',name:'iPhone',type:'Smartphone',is_active:M.st.dev==='IPH'});if(M.sdkId)d.push({id:M.sdkId,name:'Sister Hitster',type:'Computer',is_active:M.st.dev===M.sdkId});return d};
+M.devs=()=>{const d=[];if(M.appListed!==false)d.push({id:'IPH',name:'iPhone',type:'Smartphone',is_active:M.st.dev==='IPH'});if(M.sdkId&&!M.sdkGone)d.push({id:M.sdkId,name:'Sister Hitster',type:'Computer',is_active:M.st.dev===M.sdkId});return d};
 M.sdkSound=()=>M.sdkAct&&!(M.sdkStrict&&M.clipBroke);
 window.fetch=async(url,o={})=>{url=String(url);
-  if(url.includes('accounts.spotify.com'))return R(200,{access_token:'x',expires_in:3600,scope:'streaming'});
+  if(url.includes('accounts.spotify.com')){M.refreshes=(M.refreshes||0)+1;return R(200,{access_token:M.nextTok||'x',refresh_token:'r2',expires_in:3600,scope:'streaming'})}
   if(!url.includes('api.spotify.com'))return R(200,{});
   if(M.lat)await new Promise(r=>setTimeout(r,M.lat)); // Netz-Verzögerung
+  if(M.validTok&&(o.headers||{}).Authorization!=='Bearer '+M.validTok)return R(401,{error:{message:'The access token expired'}});
   const u=new URL(url),p=u.pathname.replace('/v1',''),m=o.method||'GET',q=u.searchParams,id=q.get('device_id');
   if(M.fail5xx>0&&p!=='/search'){M.fail5xx--;return R(504,{error:{message:'Gateway Timeout'}})}
   if(p==='/search'){const qq=q.get('q');if(qq.startsWith('isrc:QZTAX'))return R(200,{tracks:{items:[{id:'SIL',uri:'spotify:track:SIL',duration_ms:600000}]}});
@@ -39,7 +40,8 @@ window.fetch=async(url,o={})=>{url=String(url);
   return R(404,{error:{message:'?'}})};
 // Browser-Player (Web Playback SDK)
 window.Spotify={Player:class{constructor(o){this.l={};M.pl=this}addListener(e,cb){this.l[e]=cb}
-  connect(){setTimeout(()=>{if(M.authError||M.authWarn)this.l.authentication_error({message:'Invalid token scopes.'});if(M.authError)return;M.sdkId=M.sdkId||'SDK';this.l.ready({device_id:M.sdkId})},200);return Promise.resolve(true)}
+  disconnect(){M.reconnects=(M.reconnects||0)+1}
+  connect(){setTimeout(()=>{if(M.authError||M.authWarn)this.l.authentication_error({message:'Invalid token scopes.'});if(M.authError)return;if(M.sdkGone){M.sdkGone=false;M.sdkId=M.newId}M.sdkId=M.sdkId||'SDK';this.l.ready({device_id:M.sdkId})},200);return Promise.resolve(true)}
   activateElement(){M.sdkAct=true;if(M.gesture)M.actInTap=true} // streng: hilft nach einem Deezer-Ausschnitt nicht, nur resume() direkt im Antippen
   async pause(){M.st.pos=M.prog();if(M.st.dev===M.sdkId)M.st.playing=false}
   async resume(){if(M.st.dev!==M.sdkId)return;if(M.resumeDelay)await new Promise(r=>setTimeout(r,M.resumeDelay));if(M.gesture){M.clipBroke=false;M.sdkAct=true}if(M.sdkSound()){M.st.t=Date.now();M.st.playing=true}}
@@ -159,6 +161,18 @@ test('Nächste Karte: Ton in unter 1,5 s (Netz 150 ms)',async()=>{const w=await 
   const t0=Date.now();tap(w,()=>w.eval('unlockAudio()'));const p=w.eval('playCard(9)');let t=0;
   for(let i=0;i<60;i++){await sleep(50);if(el(w,'#disc').classList.contains('spin')&&w.M.st.playing&&w.M.st.uri!==''&&!/geladen/.test(el(w,'#status').textContent)){t=Date.now()-t0;break}}
   await p;const s=state(w);return [t>0&&t<1500&&s.playing,{ms:t,s}]});
+test('Browser-Player hat beim Server eine neue Nummer → still weiter, kein 30-Sek.',async()=>{const w=await boot();await scanCard(w,5);
+  w.M.sdkId='SDK3';await scanCard(w,7);const s=state(w);return [s.dev==='SDK3'&&s.playing&&s.mode==='spotify'&&!s.clipPlaying&&noRaw(s),s]});
+test('Browser-Player beim Server ganz weg → still neu verbinden',async()=>{const w=await boot();await scanCard(w,5);
+  w.M.sdkGone=true;w.M.newId='SDK4';await scanCard(w,7);const s=state(w);return [s.dev==='SDK4'&&s.playing&&s.mode==='spotify'&&w.M.reconnects===1,{...s,rec:w.M.reconnects}]});
+test('Zugang läuft mitten im Abend ab → still erneuern',async()=>{const w=await boot();await scanCard(w,5);
+  w.M.nextTok='x2';w.M.validTok='x2';await scanCard(w,7);const s=state(w);return [s.dev==='SDK'&&s.playing&&s.mode==='spotify'&&noRaw(s),{...s,ref:w.M.refreshes}]});
+test('Browser-Player nach Fehlschlägen nicht den ganzen Abend aus',async()=>{const w=await boot();await scanCard(w,5);
+  w.eval("SDKBAD='kein Ton';SDKBADAT=Date.now()-130000");await scanCard(w,7);const s=state(w);return [s.dev==='SDK'&&s.playing,s]});
+test('Ganzes Lied → 30 Sek. → Ganzes Lied auf Karte 1, dann Karte 4 (langsames Netz) → Karte 4 spielt',async()=>{const w=await boot();await scanCard(w,1);const u1=w.M.st.uri;
+  tap(w,()=>toggle(w,0).click());await sleep(700);w.M.lat=300;tap(w,()=>toggle(w,1).click());await sleep(100);
+  const seen=[];const iv=setInterval(()=>seen.push(w.M.st.playing?w.M.st.uri:''),100);await scanCard(w,4);await sleep(2500);clearInterval(iv);const s=state(w);
+  const late=seen.slice(seen.findIndex(u=>u&&u!==u1));return [s.playing&&s.uri!==u1&&!late.includes(u1)&&!/lädt|geladen/.test(s.status),{...s,u1,seen:seen.join(',')}]});
 // ---------- Ausführen ----------
 (async()=>{SRC=await fetch(new URLSearchParams(location.search).get('src')||'../index.html',{cache:'no-store'}).then(r=>r.text());
   const out=document.getElementById('out');let ok=0;window.RESULTS=[];
