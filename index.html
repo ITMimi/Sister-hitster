@@ -42,6 +42,7 @@ a.btn{display:inline-block;text-decoration:none;font-weight:700;padding:14px 18p
 #conn button.on{background:#fff;color:#1d1148}
 #where:empty{display:none}#where{background:rgba(255,255,255,.08);border-radius:18px;padding:6px 12px 10px;max-width:340px;font-size:.9rem;margin-top:-6px}
 #where p{margin:6px 0;color:#c9c3e6}#where button{background:rgba(255,255,255,.12);color:#fff;padding:9px 14px;font-size:.9rem;margin:4px}#where button.on{background:#ffd23f;color:#1d1148}
+#where button{min-width:140px;padding:13px 18px;font-size:1rem}#spot button.acct{text-decoration:none;font-size:.95rem;padding:8px 14px;border-radius:99px;background:rgba(255,255,255,.1);font-weight:600}#spot button.acct i{color:#ffd23f;font-style:normal}
 #where .small{font-size:.8rem}#where button.link{background:none;padding:2px;margin:0;text-decoration:underline;font-size:.8rem}
 #conn small{font-weight:600;opacity:.75}
 .scanTile{width:100%;max-width:360px;min-height:92px;border-radius:22px;font-size:1.4rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin:0}
@@ -286,7 +287,7 @@ async function api(path,method='GET',body,tries=0){
 // Darum hört Spotify nie ganz auf: nach jedem Lied und bei „Pause“ läuft ein stummes Stück (10 Minuten Stille).
 // So können nächste Karte, „Weiter“, „Von vorn“ und ±10 jederzeit von dieser Seite aus starten.
 const SILENCE_ISRC=['QZTAX2449588','TCAIF2442726']; // „10 Minutes of Silence“ – geprüft: wirklich stumm
-const SIL_N=30; // 30 × 10 Min. Stille = 5 Stunden, so lange bleibt Spotify nach einem Lied wach
+const SIL_N=6; // nur für den Notweg über die Spotify-App: 6 × 10 Min. Stille = 1 Stunde bleibt sie nach einem Lied wach
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // Gleiches Lied? (Spotify tauscht manchmal gegen eine gleichwertige Aufnahme mit anderer Nummer)
 const same=(it,u)=>!!it&&(it.uri===u||!!(it.linked_from&&it.linked_from.uri===u));
@@ -306,6 +307,7 @@ async function queue(uri){const s=await silenceUri();return uri?(s?[uri,...Array
 // ===== Musik direkt hier im Browser (Spotify Web Playback SDK) =====
 // Hauptweg: die Seite selbst ist der Spotify-Player. Keine Spotify-App nötig, kein Titel zu sehen.
 // Geht das nicht (alte Anmeldung ohne Erlaubnis, kein Premium, Browser-Eigenheiten), läuft alles wie bisher über die Spotify-App.
+let SDKFAIL=0;
 let SDKP=null,SDKID='',SDKBAD='',SDKACT=false,SDKREADY=Promise.resolve(false);
 const sdkMaybe=()=>!!localStorage.r&&!SDKBAD&&WHERE()===''; // könnte klappen
 const sdkOk=()=>sdkMaybe()&&!!SDKID&&SDKACT;            // bereit und schon einmal angetippt
@@ -324,19 +326,25 @@ function sdkInit(){
       SDKP.connect().then(ok=>{if(!ok)bad('connect')})};
     const sc=document.createElement('script');sc.src='https://sdk.scdn.co/spotify-player.js';sc.onerror=()=>bad('load');document.head.append(sc);
     setTimeout(()=>res(!!SDKID),8000)})}
+// Browser-Player kurz abwarten (beim ersten Scan oder nach dem Wechsel in eine andere App ist er manchmal noch nicht wieder da)
+async function sdkWait(){if(SDKID)return true;if(!SDKP||SDKBAD)return false;
+  await Promise.race([SDKREADY,sleep(4000)]);if(SDKID)return true;
+  dlog('Browser-Player neu verbinden');SDKP.connect().catch(()=>{});
+  for(let i=0;i<16&&!SDKID;i++)await sleep(250);return !!SDKID}
 // Muss direkt im Antippen passieren: sonst darf der Browser (iPhone) keinen Ton abspielen
 function sdkActivate(){if(!SDKP)return;try{SDKP.activateElement&&SDKP.activateElement()}catch(e){}SDKACT=true}
 // Prüfen, ob der Browser-Player wirklich spielt (gleiches Lied, Zeit läuft)
 async function sdkVerify(want,gone){let last=-1;
-  for(let i=0;i<10;i++){await sleep(i?350:300);if(gone())return null;
+  for(let i=0;i<22;i++){await sleep(i?350:300);if(gone())return null; // bis ca. 7 s: der erste Ton braucht manchmal etwas
     const st=await SDKP.getCurrentState().catch(()=>null),t=st&&st.track_window&&st.track_window.current_track;
     if(st&&!st.paused&&t&&(t.uri===want||t.linked_from_uri===want||(t.linked_from&&t.linked_from.uri===want))){
       if(last>=0&&st.position>last)return {progress_ms:st.position,item:{uri:want,duration_ms:st.duration}};last=st.position}}
   return null}
 // Wo läuft die Musik? '' = auf diesem Handy, sonst die ID eines anderen Spotify-Geräts (Laptop, Box …)
-const WHERE=()=>localStorage.where||'';
-async function pickDevice(){
-  if(sdkOk())return {id:SDKID,name:'diesem Handy',sdk:true};
+const WHERE=()=>''; // Musik läuft immer auf diesem Handy (Bluetooth/AirPlay macht das Handy selbst)
+delete localStorage.where;delete localStorage.whereName; // alte Geräte-Wahl vergessen
+async function pickDevice(noSdk){
+  if(!noSdk&&sdkMaybe()&&SDKACT&&await sdkWait())return {id:SDKID,name:'diesem Handy',sdk:true};
   const {devices=[]}=await api('/me/player/devices');
   if(WHERE()){
     const d=devices.find(x=>x.id===WHERE())||devices.find(x=>x.name===localStorage.whereName);
@@ -358,16 +366,17 @@ async function start(id,uris,pos,want,gone=()=>false){
       if(last>=0&&st.progress_ms>last)return st; last=st.progress_ms}}
   return null}
 // Ganzes Lied abspielen. Antwort: true, 'asleep' (Gerät schläft/fehlt) oder 'stale' (inzwischen neue Karte)
-async function playSong(uri,pos=0,limit=0){
+async function playSong(uri,pos=0,limit=0,noSdk=false){
   const seq=++SEQ,late=++LATE;clearTimeout(endTimer);
-  const d=await pickDevice();
+  const d=await pickDevice(noSdk);
   if(seq!==SEQ)return 'stale';
   if(!d.id){DEVNAME=d.name;return 'asleep'}
   if(!CLIP.paused){CLIP.pause();setDisc('spin',false);await sleep(300)} // sonst bleibt Spotify auf dem iPhone stumm
-  const q=await queue(uri);if(seq!==SEQ)return 'stale';
+  const q=d.sdk?[uri]:await queue(uri);if(seq!==SEQ)return 'stale'; // Browser-Player braucht keine Stille
   let st=await start(d.id,q,pos,uri,()=>seq!==SEQ);
   if(seq!==SEQ)return 'stale';
-  if(!st&&d.sdk&&seq===SEQ){SDKBAD='kein Ton';dlog('→ Browser-Player spielt nicht, nehme Spotify-App');return playSong(uri,pos,limit)}
+  if(!st&&d.sdk&&seq===SEQ){if(++SDKFAIL>=2)SDKBAD='kein Ton';dlog('→ Browser-Player spielt (noch) nicht, diesmal über die Spotify-App');return playSong(uri,pos,limit,true)}
+  if(st&&d.sdk)SDKFAIL=0;
   if(!st){DEVNAME=d.name;dlog('→ Spotify spielt nicht');lateStart(d,uri,limit,late);return 'asleep'}
   nowPlaying(d,uri,limit);
   if(pos>3000&&st.progress_ms<pos-3000){dlog('→ springe zu '+Math.round(pos/1000)+' s');await api('/me/player/seek?position_ms='+Math.round(pos)+'&device_id='+d.id,'PUT').catch(()=>{});st={...st,progress_ms:pos}} // Spotify hat die Stelle ignoriert
@@ -395,10 +404,12 @@ function watchEnd(st){clearTimeout(endTimer);if(!st||!st.item)return;
   endTimer=setTimeout(async()=>{const s=await api('/me/player').catch(()=>null);
     if(MODE!=='spotify'||paused)return;
     const on=s&&same(s.item,songUri)&&s.is_playing;
-    if(on&&s.progress_ms<end-700)return watchEnd(s);
-    if(on&&LIMIT){const sil=await silenceUri();if(MODE!=='spotify'||paused)return;
+    const sdk=DEV&&DEV===SDKID&&SDKP;
+    if(on&&s.progress_ms<end-(sdk?1500:700))return watchEnd(s);
+    if(on&&sdk)SDKP.pause().catch(()=>{}); // Browser-Player: am Ende anhalten (sonst spielt Spotify womöglich ein anderes Lied)
+    else if(on&&LIMIT){const sil=await silenceUri();if(MODE!=='spotify'||paused)return;
       await (sil?api('/me/player/play?device_id='+DEV,'PUT',{uris:Array(SIL_N).fill(sil)}):api('/me/player/pause?device_id='+DEV,'PUT')).catch(()=>{})}
-    saved={uri:songUri,pos:0};paused=true;setDisc('spin',false)},Math.max(1000,end-st.progress_ms+(LIMIT?0:1500)))}
+    saved={uri:songUri,pos:0};paused=true;setDisc('spin',false)},Math.max(1000,end-st.progress_ms+(DEV&&DEV===SDKID?-800:LIMIT?0:1500)))}
 // „Pause“ = auf Stille umschalten (echte Pause würde das iPhone-Spotify einschlafen lassen)
 async function spPause(){
   ++SEQ;clearTimeout(endTimer);setDisc('spin',false);paused=true;
@@ -617,31 +628,18 @@ function modeSwitch(){
   // Spotify-Anmeldung: nur sichtbar, wenn "Ganzes Lied" gewählt ist
   const sp=$('spot');sp.innerHTML='';
   if(WANT()==='spotify'){
-    if(localStorage.r){sp.innerHTML='<b>✓</b> Spotify · Musik auf: ';
-      const w=document.createElement('button');w.textContent=(WHERE()?localStorage.whereName:'diesem Handy')+' ▾';w.onclick=chooseWhere;sp.append(w,' · ');
-      if(SDKBAD==='authentication_error'){const n=document.createElement('button');n.textContent='neu verbinden';n.title='Dann spielt die Musik direkt hier, ohne Spotify-App';
-        n.onclick=()=>{['r','exp','t','scope'].forEach(k=>delete localStorage[k]);login()};sp.append(n,' · ')}
-      const o=document.createElement('button');o.textContent='abmelden';
-      o.onclick=()=>{['r','exp','t','v'].forEach(k=>delete localStorage[k]);$('where').innerHTML='';modeSwitch();needLogin()};sp.append(o)}
+    if(localStorage.r){const b=document.createElement('button');b.className='acct';b.innerHTML='<b>✓</b> Spotify'+(SDKBAD==='authentication_error'?' <i>•</i>':'')+' ▾';b.onclick=account;sp.append(b)}
     else{const b=document.createElement('button');b.textContent='Mit Spotify anmelden';b.onclick=login;sp.append(b)}
   }
 }
-// Auswahl: Musik auf diesem Handy oder auf einem anderen Spotify-Gerät (Laptop, Lautsprecher …). Wird gemerkt.
-async function chooseWhere(){
-  const box=$('where');if(box.innerHTML){box.innerHTML='';return}
-  box.textContent='Suche Spotify-Geräte …';
-  let devices=[];try{({devices=[]}=await api('/me/player/devices'))}catch(e){box.textContent=e.message;return}
-  box.innerHTML='<p>Wo soll die Musik laufen?</p>';
-  const opts=[{id:'',name:'Auf diesem Handy'},...devices.filter(d=>d.type!=='Smartphone'&&!/^Sister Hitster/.test(d.name)).map(d=>({id:d.id,name:d.name}))];
-  for(const o of opts){const b=document.createElement('button');b.textContent=o.name;b.className=WHERE()===o.id?'on':'';
-    b.onclick=()=>setWhere(o);box.append(b)}
-  const p=document.createElement('p');p.className='small';p.textContent='Gerät fehlt? Dort Spotify öffnen, dann ';
-  const r=document.createElement('button');r.className='link';r.textContent='nochmal suchen';r.onclick=()=>{box.innerHTML='';chooseWhere()};p.append(r);box.append(p)}
-async function setWhere(o){
-  const pos=!paused&&MODE==='spotify'&&DEV?await api('/me/player').then(st=>st&&same(st.item,songUri)?st.progress_ms:estPos()).catch(()=>estPos()):null;
-  if(o.id){localStorage.where=o.id;localStorage.whereName=o.name}else{delete localStorage.where;delete localStorage.whereName}
-  $('where').innerHTML='';modeSwitch();
-  if(pos!=null||WAKE){saved={uri:songUri||WAKE&&WAKE.uri,pos:pos||0};show('Wechsle das Gerät …');spResume().catch(show)}} // läuft gerade ein Lied: dort weiterspielen
+// Kleines Menü unter „✓ Spotify“: große Knöpfe statt vieler kleiner Links
+function account(){const box=$('where');if(box.innerHTML){box.innerHTML='';return}
+  box.innerHTML='<p>Mit Spotify verbunden.</p>';
+  const add=(t,f,cls)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;if(cls)b.className=cls;box.append(b)};
+  if(SDKBAD==='authentication_error'){box.innerHTML='<p>Einmal neu verbinden, dann spielt das ganze Lied direkt hier.</p>';
+    add('Neu verbinden',()=>{['r','exp','t','scope'].forEach(k=>delete localStorage[k]);login()},'on')}
+  add('Abmelden',()=>{['r','exp','t','v','scope'].forEach(k=>delete localStorage[k]);box.innerHTML='';modeSwitch();needLogin()});
+  add('Schließen',()=>{box.innerHTML=''})}
 function needLogin(){show('Einmal mit Spotify (Premium) verbinden, dann geht es los.');actions(['login'])}
 function mainAction(){
   unlockAudio();
@@ -831,7 +829,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v35';
+const VERSION='v36';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 {const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}
