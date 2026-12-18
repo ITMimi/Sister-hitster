@@ -266,6 +266,7 @@ async function api(path,method='GET',body,tries=0){
      else if('is_playing'in j)info=' spielt='+j.is_playing+' auf='+(j.device&&j.device.name)+' song='+(j.item&&j.item.name)+' bei '+Math.round((j.progress_ms||0)/1000)+' s';
      else if(j.error)info=' '+j.error.message}catch(e){}
    if(!path.startsWith('/search'))dlog(method+' '+path.split('?')[0]+(body&&body.position_ms?' ab '+Math.round(body.position_ms/1000)+' s':'')+(path.startsWith('/me/player/seek')?' zu '+Math.round(+new URLSearchParams(path.split('?')[1]).get('position_ms')/1000)+' s':'')+' → '+r.status+info)}
+  if(r.status>=500&&tries<2){await new Promise(x=>setTimeout(x,700*(tries+1)));return api(path,method,body,tries+1)} // Spotify hakt kurz: still nochmal
   if(r.status===429){
     const j=await r.json().catch(()=>({}));
     if(JSON.stringify(j).includes('QUOTA_EXCEEDED'))throw Error('Spotify-Limit für heute erreicht. Bitte später nochmal versuchen.');
@@ -278,6 +279,7 @@ async function api(path,method='GET',body,tries=0){
   }
   if(r.status===403)throw Error('Spotify sagt Nein (403). Mögliche Gründe: Konto nicht in der App freigeschaltet, kein Premium, oder fehlende Berechtigung.');
   if(r.status===404&&path.startsWith('/me/player'))throw Error('Kein aktives Gerät. Öffne kurz die Spotify-App, dann nochmal scannen.');
+  if(r.status>=500)throw Error('Spotify hakt gerade kurz. Bitte gleich nochmal antippen.');
   if(!r.ok)throw Error('Spotify-Fehler '+r.status+'. Bitte nochmal versuchen.');
   const t=await r.text();
   try{return JSON.parse(t)}catch{return{}}
@@ -307,7 +309,7 @@ async function queue(uri){const s=await silenceUri();return uri?(s?[uri,...Array
 // ===== Musik direkt hier im Browser (Spotify Web Playback SDK) =====
 // Hauptweg: die Seite selbst ist der Spotify-Player. Keine Spotify-App nötig, kein Titel zu sehen.
 // Geht das nicht (alte Anmeldung ohne Erlaubnis, kein Premium, Browser-Eigenheiten), läuft alles wie bisher über die Spotify-App.
-let SDKFAIL=0;
+let SDKFAIL=0,SDKURI='',SDKBLOCK=false; // SDKBLOCK: Browser hat den Ton gerade blockiert // SDKURI: Lied, das der Browser-Player geladen hat
 let SDKP=null,SDKID='',SDKBAD='',SDKACT=false,SDKREADY=Promise.resolve(false);
 const sdkMaybe=()=>!!localStorage.r&&!SDKBAD&&WHERE()===''; // könnte klappen
 const sdkOk=()=>sdkMaybe()&&!!SDKID&&SDKACT;            // bereit und schon einmal angetippt
@@ -322,7 +324,7 @@ function sdkInit(){
       SDKP.addListener('not_ready',()=>{SDKID='';dlog('Browser-Player offline')});
       for(const ev of ['initialization_error','authentication_error','account_error'])SDKP.addListener(ev,e=>bad(ev,e));
       SDKP.addListener('playback_error',e=>dlog('Browser-Player Fehler: '+(e&&e.message||'')));
-      SDKP.addListener('autoplay_failed',()=>{SDKACT=false;dlog('Browser-Player: Ton blockiert, bitte antippen')});
+      SDKP.addListener('autoplay_failed',()=>{SDKBLOCK=true;dlog('Browser-Player: Ton blockiert, bitte antippen')});
       SDKP.connect().then(ok=>{if(!ok)bad('connect')})};
     const sc=document.createElement('script');sc.src='https://sdk.scdn.co/spotify-player.js';sc.onerror=()=>bad('load');document.head.append(sc);
     setTimeout(()=>res(!!SDKID),8000)})}
@@ -335,7 +337,7 @@ async function sdkWait(){if(SDKID)return true;if(!SDKP||SDKBAD)return false;
 function sdkActivate(){if(!SDKP)return;try{SDKP.activateElement&&SDKP.activateElement()}catch(e){}SDKACT=true}
 // Prüfen, ob der Browser-Player wirklich spielt (gleiches Lied, Zeit läuft)
 async function sdkVerify(want,gone){let last=-1;
-  for(let i=0;i<22;i++){await sleep(i?350:300);if(gone())return null; // bis ca. 7 s: der erste Ton braucht manchmal etwas
+  for(let i=0;i<22;i++){await sleep(i?350:300);if(gone()||SDKBLOCK)return null; // blockiert: gleich ums Antippen bitten // bis ca. 7 s: der erste Ton braucht manchmal etwas
     const st=await SDKP.getCurrentState().catch(()=>null),t=st&&st.track_window&&st.track_window.current_track;
     if(st&&!st.paused&&t&&(t.uri===want||t.linked_from_uri===want||(t.linked_from&&t.linked_from.uri===want))){
       if(last>=0&&st.position>last)return {progress_ms:st.position,item:{uri:want,duration_ms:st.duration}};last=st.position}}
@@ -344,7 +346,7 @@ async function sdkVerify(want,gone){let last=-1;
 const WHERE=()=>''; // Musik läuft immer auf diesem Handy (Bluetooth/AirPlay macht das Handy selbst)
 delete localStorage.where;delete localStorage.whereName; // alte Geräte-Wahl vergessen
 async function pickDevice(noSdk){
-  if(!noSdk&&sdkMaybe()&&SDKACT&&await sdkWait())return {id:SDKID,name:'diesem Handy',sdk:true};
+  if(!noSdk&&sdkMaybe()&&await sdkWait())return SDKACT?{id:SDKID,name:'diesem Handy',sdk:true}:{needtap:true};
   const {devices=[]}=await api('/me/player/devices');
   if(WHERE()){
     const d=devices.find(x=>x.id===WHERE())||devices.find(x=>x.name===localStorage.whereName);
@@ -357,8 +359,9 @@ async function pickDevice(noSdk){
 async function start(id,uris,pos,want,gone=()=>false){
   if(shuffled!==id)await api('/me/player/shuffle?state=false&device_id='+id,'PUT').then(()=>shuffled=id,()=>{});
   if(gone())return null; // inzwischen Pause gedrückt oder neue Karte: nichts mehr schicken
+  if(id===SDKID)SDKBLOCK=false;
   await api('/me/player/play?device_id='+id,'PUT',{uris,position_ms:Math.round(pos||0)}).catch(e=>{if(!asleep(e))throw e});
-  if(id===SDKID)return sdkVerify(want,gone);
+  if(id===SDKID){SDKURI=want;return sdkVerify(want,gone)}
   let last=-1;
   for(let i=0;i<8;i++){await sleep(i?400:300);if(gone())return null;
     const st=await api('/me/player').catch(()=>null);
@@ -370,12 +373,14 @@ async function playSong(uri,pos=0,limit=0,noSdk=false){
   const seq=++SEQ,late=++LATE;clearTimeout(endTimer);
   const d=await pickDevice(noSdk);
   if(seq!==SEQ)return 'stale';
+  if(d.needtap)return 'needtap';
   if(!d.id){DEVNAME=d.name;return 'asleep'}
   if(!CLIP.paused){CLIP.pause();setDisc('spin',false);await sleep(300)} // sonst bleibt Spotify auf dem iPhone stumm
   const q=d.sdk?[uri]:await queue(uri);if(seq!==SEQ)return 'stale'; // Browser-Player braucht keine Stille
   let st=await start(d.id,q,pos,uri,()=>seq!==SEQ);
   if(seq!==SEQ)return 'stale';
-  if(!st&&d.sdk&&seq===SEQ){if(++SDKFAIL>=2)SDKBAD='kein Ton';dlog('→ Browser-Player spielt (noch) nicht, diesmal über die Spotify-App');return playSong(uri,pos,limit,true)}
+  if(!st&&d.sdk&&seq===SEQ){if(++SDKFAIL<3){dlog('→ Browser-Player stumm: einmal antippen lassen');return 'needtap'}
+    SDKBAD='kein Ton';dlog('→ Browser-Player bleibt stumm, nehme Spotify-App');return playSong(uri,pos,limit,true)}
   if(st&&d.sdk)SDKFAIL=0;
   if(!st){DEVNAME=d.name;dlog('→ Spotify spielt nicht');lateStart(d,uri,limit,late);return 'asleep'}
   nowPlaying(d,uri,limit);
@@ -387,6 +392,18 @@ async function playSong(uri,pos=0,limit=0,noSdk=false){
       await api('/me/player/seek?position_ms='+Math.round(pos)+'&device_id='+d.id,'PUT').catch(()=>{});watchEnd({item:c.item,progress_ms:pos})}},2000);
   return true}
 // Ab hier läuft das Lied: Anzeige, Platte (dreht sich, Antippen = Pause) und Knöpfe einschalten
+// Antippen nötig: der Browser darf erst im Antippen wieder Ton machen (iPhone)
+function needTap(uri,pos,limit){NEEDTAP={uri,pos:pos||0,limit:limit||0};saved={uri,pos:pos||0};paused=true;setDisc('spin',false);
+  show('Tippe auf die Platte, dann geht es weiter.');actions(['ctrl','scan'])}
+// Direkt im Antippen: geladenes Lied im Browser-Player weiterspielen (zuverlässigster Weg auf dem iPhone)
+function sdkTapResume(uri,pos){
+  if(!SDKP||!SDKID||SDKBAD||!uri||SDKURI!==uri)return null;
+  sdkActivate();CLIP.pause();const seq=++SEQ;++LATE;clearTimeout(endTimer);
+  SDKBLOCK=false;SDKP.seek(Math.round(pos||0)).catch(()=>{});SDKP.resume().catch(()=>{});
+  setDisc('spin',true);show('');
+  return sdkVerify(uri,()=>seq!==SEQ).then(st=>{if(seq!==SEQ)return true;if(!st)return false;
+    SDKFAIL=0;nowPlaying({id:SDKID,name:'diesem Handy',sdk:true},uri,0);watchEnd(st);return true})}
+const uriOf=s=>s&&(s.id?'spotify:track:'+s.id:localStorage['id2:'+s.artist+'|'+s.title]?'spotify:track:'+localStorage['id2:'+s.artist+'|'+s.title]:'');
 function nowPlaying(d,uri,limit){
   DEV=d.id;DEVNAME=d.name;songUri=uri;saved=null;MODE='spotify';LIMIT=limit;WAKE=null;NEEDTAP=false;CLIP.pause();dlog('→ läuft auf '+d.name+(limit?' (30 Sek.)':''));
   setDisc('spin',true);paused=false;show('');actions(['ctrl','scan'])}
@@ -426,6 +443,7 @@ async function spResume(pos){
   if(pos==null)pos=saved?saved.pos:0;
   show('');setDisc('spin',true);
   const r=await playSong(uri,pos,LIMIT);
+  if(r==='needtap')return needTap(uri,pos,LIMIT);
   if(r==='asleep'){setDisc('spin',false);saved={uri,pos};askWake({uri,pos,limit:LIMIT})}}
 // Ersatz: 30-Sekunden-Ausschnitt von Deezer, spielt direkt hier im Browser (ohne Spotify)
 let MODE='clip',curSong=null,unlocked=false,NEEDTAP=false;
@@ -515,6 +533,7 @@ async function playCard(n){
   let r,uri='';
   try{uri='spotify:track:'+(s.id||await findTrack(s));r=await playSong(uri)}catch(e){r=e}
   if(r===true||r==='stale')return;
+  if(r==='needtap')return needTap(uri,0,0);
   dlog('→ kein ganzes Lied ('+(r&&r.message||r)+'), nehme 30 Sek.');
   if(MODE==='spotify'&&DEV&&r!=='asleep')spPause().catch(()=>{}); // altes Lied auf Spotify nicht weiterlaufen lassen
   ++SEQ;songUri='';
@@ -527,6 +546,7 @@ async function playUri(uri){ // alte Karten mit Spotify-Link im QR-Code
   if(!localStorage.r)return needLogin();
   show('Lied wird geladen …');saved=null;
   const r=await playSong(uri);
+  if(r==='needtap')return needTap(uri,0,0);
   if(r==='asleep')askWake({uri,pos:0})}
 // Spotify ist aus (iPhone: App geschlossen oder schon lange still).
 // Handy: „Spotify einschalten“ öffnet Spotify kurz; genau dann startet diese Seite dort die Stille (kein Titel zu sehen).
@@ -557,6 +577,7 @@ async function finishWake(){
   let r=await playSong(w.uri,w.pos,w.limit||0).catch(e=>e); // gleich versuchen, nicht auf das Wecken warten
   if(r!==true&&r!=='stale'&&WAKING&&WAKE===w){await WAKING;if(WAKE!==w)return;r=await playSong(w.uri,w.pos,w.limit||0).catch(e=>e)}
   if(r===true||r==='stale')return;
+  if(r==='needtap')return needTap(w.uri,w.pos,w.limit);
   dlog('→ wecken hat nicht gereicht ('+(r&&r.message||r)+')');
   askWake({...w,armed:false,clip:false})}
 document.addEventListener('visibilitychange',()=>{dlog('Seite '+document.visibilityState);
@@ -621,7 +642,9 @@ function modeSwitch(){
       show('');
       if(!current)return actions(['scan']);
       // gleiche Karte im neuen Modus weiterspielen
-      if(m==='spotify')CLIP.pause(); // „30 Sek.“: Spotify nicht anhalten, playCard spielt den Ausschnitt dann über Spotify
+      if(m==='spotify'){CLIP.pause(); // zurück zu „Ganzes Lied“: Browser-Player gleich hier im Antippen weiterspielen lassen
+        const t=sdkTapResume(uriOf(curSong),0);
+        if(t)return t.then(ok=>ok||playCard(current)).catch(show)}
       setDisc('spin',false);paused=true;
       playCard(current).catch(show)};
     $('conn').append(b)}
@@ -644,7 +667,11 @@ function needLogin(){show('Einmal mit Spotify (Premium) verbinden, dann geht es 
 function mainAction(){
   unlockAudio();
   if(WANT()==='spotify'&&!localStorage.r)return needLogin();
-  if(NEEDTAP&&current)return playCard(current).catch(show);
+  if(NEEDTAP&&current){const n=NEEDTAP;NEEDTAP=false;
+    if(n===true)return playCard(current).catch(show); // Seite per Handy-Kamera geöffnet
+    const t=sdkTapResume(n.uri,n.pos);
+    const again=()=>{saved={uri:n.uri,pos:n.pos};return spResume(n.pos)};
+    return (t?t.then(ok=>ok||again()):again()).catch(show)}
   if($('disc').classList.contains('spin'))return BTN.pause[1]();
   if(paused&&current)return BTN.resume[1]();
   if(current)return playCard(current).catch(show);
@@ -829,7 +856,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v37';
+const VERSION='v38';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 {const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}

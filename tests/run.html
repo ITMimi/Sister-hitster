@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Sister Hitster – Szenario-Tests</title>
+<style>body{font:14px system-ui;margin:16px;background:#1d1148;color:#fff}li.ok{color:#9be36d}li.bad{color:#ffb3c6}pre{font-size:11px;white-space:pre-wrap;color:#c9c3e6}iframe{width:380px;height:300px;border:0;background:#000}</style>
+</head><body>
+<h1>Szenario-Tests (vor jeder Veröffentlichung)</h1>
+<p>Lädt <code>../index.html</code> mit nachgebautem Spotify, Browser-Player, Deezer und iPhone-Regeln. Nichts geht ins Internet.</p>
+<ol id="out"></ol><div id="sum"></div><iframe id="f"></iframe>
+<script>
+// ---------- Nachbau (läuft im Rahmen VOR dem Code der Seite) ----------
+const MOCK = String.raw`
+window.M={front:false,gesture:false,sdkAct:false,sdkStrict:false,clipBroke:false,sdkDelay:0,appLate:0,fail5xx:0,authError:false,
+  st:{playing:false,uri:'',queue:[],dev:'',pos:0,t:0},plays:[],errors:[]};
+const DUR=u=>u.includes('SIL')?600000:200000;
+M.prog=()=>{const s=M.st;return s.playing?Math.min(s.pos+(Date.now()-s.t),DUR(s.uri)):s.pos};
+const R=(c,j)=>new Response(c===204?null:JSON.stringify(j),{status:c,headers:{'Content-Type':'application/json'}});
+M.devs=()=>{const d=[];if(M.appListed!==false)d.push({id:'IPH',name:'iPhone',type:'Smartphone',is_active:M.st.dev==='IPH'});if(M.sdkId)d.push({id:M.sdkId,name:'Sister Hitster',type:'Computer',is_active:M.st.dev===M.sdkId});return d};
+M.sdkSound=()=>M.sdkAct&&!(M.sdkStrict&&M.clipBroke);
+window.fetch=async(url,o={})=>{url=String(url);
+  if(url.includes('accounts.spotify.com'))return R(200,{access_token:'x',expires_in:3600,scope:'streaming'});
+  if(!url.includes('api.spotify.com'))return R(200,{});
+  const u=new URL(url),p=u.pathname.replace('/v1',''),m=o.method||'GET',q=u.searchParams,id=q.get('device_id');
+  if(M.fail5xx>0&&p!=='/search'){M.fail5xx--;return R(504,{error:{message:'Gateway Timeout'}})}
+  if(p==='/search'){const qq=q.get('q');if(qq.startsWith('isrc:QZTAX'))return R(200,{tracks:{items:[{id:'SIL',uri:'spotify:track:SIL',duration_ms:600000}]}});
+    let h=0;for(const c of qq)h=(h*31+c.charCodeAt(0))%99991;return R(200,{tracks:{items:[{id:'T'+h,uri:'spotify:track:T'+h,name:'x',artists:[{name:'x'}],album:{}}]}})}
+  if(p==='/me/player/devices')return R(200,{devices:M.devs()});
+  const s=M.st;
+  if(p==='/me/player'&&m==='GET'){if(!s.dev)return R(204);
+    return R(200,{is_playing:s.playing,progress_ms:M.prog(),device:{id:s.dev,name:s.dev,type:s.dev==='IPH'?'Smartphone':'Computer'},item:{uri:s.uri,name:s.uri,duration_ms:DUR(s.uri)}})}
+  if(id&&!M.devs().find(d=>d.id===id))return R(404,{error:{message:'Device not found'}});
+  if(p==='/me/player/shuffle')return R(204);
+  if(p==='/me/player/play'){const b=o.body?JSON.parse(o.body):null;M.plays.push(id+':'+(b&&b.uris?b.uris.length:0));
+    if(id==='IPH'&&!(M.front||(s.playing&&s.dev==='IPH')))return R(204); // iPhone-App schläft: 204, aber stumm
+    const go=()=>{if(b&&b.uris){s.uri=b.uris[0];s.queue=b.uris.slice(1);s.pos=b.position_ms||0}else s.pos=M.prog();
+      s.dev=id;s.t=Date.now();s.playing=id==='IPH'?true:M.sdkSound();if(id!=='IPH'&&!s.playing&&M.pl)M.pl.l.autoplay_failed&&M.pl.l.autoplay_failed()};
+    const late=id==='IPH'?M.appLate:M.sdkDelay;if(late)setTimeout(go,late);else go();return R(204)}
+  if(p==='/me/player/pause'){s.pos=M.prog();s.playing=false;return R(204)}
+  if(p==='/me/player/seek'){s.pos=+q.get('position_ms');s.t=Date.now();return R(204)}
+  return R(404,{error:{message:'?'}})};
+// Browser-Player (Web Playback SDK)
+window.Spotify={Player:class{constructor(o){this.l={};M.pl=this}addListener(e,cb){this.l[e]=cb}
+  connect(){setTimeout(()=>{if(M.authError)return this.l.authentication_error({message:'Invalid token scopes.'});M.sdkId=M.sdkId||'SDK';this.l.ready({device_id:M.sdkId})},200);return Promise.resolve(true)}
+  activateElement(){M.sdkAct=true} // streng: hilft nach einem Deezer-Ausschnitt nicht, nur resume() direkt im Antippen
+  async pause(){M.st.pos=M.prog();if(M.st.dev===M.sdkId)M.st.playing=false}
+  async resume(){if(M.st.dev!==M.sdkId)return;if(M.gesture){M.clipBroke=false;M.sdkAct=true}if(M.sdkSound()){M.st.t=Date.now();M.st.playing=true}}
+  async seek(ms){if(M.st.dev===M.sdkId){M.st.pos=ms;M.st.t=Date.now()}}
+  async getCurrentState(){const s=M.st;if(s.dev!==M.sdkId)return null;return {paused:!s.playing,position:M.prog(),duration:DUR(s.uri),track_window:{current_track:{uri:s.uri}}}}}};
+// Skripte: Spotify-SDK und Deezer nicht laden, sondern nachbauen
+const _ap=Element.prototype.append;
+Element.prototype.append=function(...els){for(const el of els){
+  if(el&&el.tagName==='SCRIPT'&&/sdk\.scdn\.co/.test(el.src)){setTimeout(()=>window.onSpotifyWebPlaybackSDKReady&&window.onSpotifyWebPlaybackSDKReady(),50);continue}
+  if(el&&el.tagName==='SCRIPT'&&/api\.deezer\.com/.test(el.src)){const cb=new URL(el.src).searchParams.get('callback');setTimeout(()=>window[cb]&&window[cb]({preview:'clip.mp3',data:[{title:'x',preview:'clip.mp3'}]}),30);continue}
+  _ap.call(this,el)}};
+// Ton im Browser: iPhone hält dabei die Spotify-App an und (streng) verliert der Browser-Player sein Ton-Recht
+const fakePaused=new WeakMap();
+Object.defineProperty(HTMLMediaElement.prototype,'paused',{get(){return fakePaused.has(this)?fakePaused.get(this):true}});
+HTMLMediaElement.prototype.play=function(){const real=this.src&&!this.src.startsWith('data:');fakePaused.set(this,false);
+  if(real){M.clipPlays=(M.clipPlays||0)+1;if(M.st.dev==='IPH'&&M.st.playing){M.st.pos=M.prog();M.st.playing=false}
+    if(M.st.playing&&M.st.dev===M.sdkId)M.double=(M.double||0)+1;M.clipBroke=true}
+  this.dispatchEvent(new Event('playing'));return Promise.resolve()};
+HTMLMediaElement.prototype.pause=function(){fakePaused.set(this,true)};
+HTMLMediaElement.prototype.load=function(){};
+Object.defineProperty(HTMLMediaElement.prototype,'duration',{get(){return 30}});
+window.addEventListener('error',e=>M.errors.push(String(e.message)));
+window.addEventListener('unhandledrejection',e=>M.errors.push('unhandled: '+(e.reason&&e.reason.message||e.reason)));
+`;
+// ---------- Werkzeuge ----------
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let SRC='';
+async function boot({login=true,mode='spotify',pre=''}={}){
+  localStorage.clear();if(login){localStorage.r='x';localStorage.t='x';localStorage.exp=Date.now()+3e6;localStorage.scope='streaming'}
+  localStorage.mode=mode;localStorage.debug='1';
+  const f=document.getElementById('f');
+  const html=SRC.replace('<head>','<head><base href="'+new URL('../',location.href).href+'"><script>'+(MOCK+';'+pre).replace(/<\/script>/g,'<\\/script>')+'<\/script>');
+  await new Promise(r=>{f.onload=r;f.srcdoc=html});
+  const w=f.contentWindow;await sleep(600);return w}
+// Antippen (wie ein echter Finger: der Browser darf in diesem Moment Ton machen)
+function tap(w,fn){w.M.gesture=true;try{fn()}finally{w.M.gesture=false}}
+const el=(w,sel)=>w.document.querySelector(sel);
+const toggle=(w,i)=>w.document.querySelectorAll('#conn button')[i]; // 0 = 30 Sek., 1 = Ganzes Lied
+const state=w=>({dev:w.M.st.dev,uri:w.M.st.uri,playing:w.M.st.playing,pos:Math.round(w.M.prog()/1000),spin:el(w,'#disc').classList.contains('spin'),
+  status:el(w,'#status').textContent,clipPlaying:!w.eval('CLIP.paused'),mode:w.eval('MODE'),double:w.M.double||0,errors:w.M.errors.slice()});
+async function scanCard(w,n){tap(w,()=>w.eval('unlockAudio()'));await w.eval('playCard('+n+')');await sleep(200)}
+const noWake=s=>!/schläft|wecken/i.test(s.status);
+const noRaw=s=>!/Spotify-Fehler|\b5\d\d\b/.test(s.status);
+// ---------- Szenarien ----------
+const T=[];const test=(name,fn)=>T.push({name,fn});
+test('Ganzes Lied: Karte scannen spielt im Browser',async()=>{const w=await boot();await scanCard(w,5);const s=state(w);
+  return [s.dev==='SDK'&&s.playing&&s.spin&&noWake(s),s]});
+test('Pause / Weiter auf der Platte (keine Stille)',async()=>{const w=await boot();await scanCard(w,5);w.M.st.pos=60000;w.M.st.t=Date.now();w.eval('watchEnd({item:{duration_ms:200000},progress_ms:60000})');
+  tap(w,()=>w.eval('mainAction()'));await sleep(500);const a=state(w);tap(w,()=>w.eval('mainAction()'));await sleep(1500);const b=state(w);
+  return [!a.playing&&!a.spin&&b.playing&&b.spin&&b.pos>=60&&b.pos<=63&&!w.M.plays.some(x=>x.startsWith('SDK:6')),{a,b}]});
+test('±10: dreimal schnell +10',async()=>{const w=await boot();await scanCard(w,5);w.M.st.pos=40000;w.M.st.t=Date.now();w.eval('watchEnd({item:{duration_ms:200000},progress_ms:40000})');
+  for(let i=0;i<3;i++){w.eval('jump(10)');await sleep(100)}await sleep(400);const s=state(w);return [s.pos>=70&&s.pos<=72&&s.playing,s]});
+for(const strict of [false,true])
+test('Ganzes Lied → 30 Sek. → Ganzes Lied'+(strict?' (iPhone streng)':''),async()=>{const w=await boot();w.M.sdkStrict=strict;await scanCard(w,5);
+  tap(w,()=>toggle(w,0).click());await sleep(800);const a=state(w);
+  tap(w,()=>toggle(w,1).click());await sleep(2500);const b=state(w);
+  return [a.clipPlaying&&!a.playing&&a.double===0&&b.dev==='SDK'&&b.playing&&b.spin&&!b.clipPlaying&&noWake(b),{a,b}]});
+test('30 Sek. → Ganzes Lied (iPhone streng, höchstens 1 Extra-Tipp)',async()=>{const w=await boot({mode:'clip'});w.M.sdkStrict=true;await scanCard(w,5);const a=state(w);
+  tap(w,()=>toggle(w,1).click());await sleep(3000);let b=state(w);
+  if(!b.playing&&/Tippe auf die Platte/.test(b.status)){tap(w,()=>w.eval('mainAction()'));await sleep(2500);b=state(w)}
+  return [a.clipPlaying&&b.dev==='SDK'&&b.playing&&b.spin&&noWake(b),{a,b}]});
+test('Nächste Karte, während ein Lied läuft',async()=>{const w=await boot();await scanCard(w,5);const u1=w.M.st.uri;await scanCard(w,9);const s=state(w);
+  return [s.playing&&s.uri!==u1&&!s.clipPlaying&&s.double===0,s]});
+test('Browser-Player braucht 4 s für den ersten Ton',async()=>{const w=await boot();w.M.sdkDelay=4000;await scanCard(w,5);const s=state(w);
+  return [s.dev==='SDK'&&s.playing&&s.spin&&!w.M.plays.some(x=>x.startsWith('IPH')),s]});
+test('Browser-Player kurz weg (neue Verbindung)',async()=>{const w=await boot();await scanCard(w,5);
+  w.M.pl.l.not_ready({});w.M.sdkId='SDK2';setTimeout(()=>w.M.pl.l.ready({device_id:'SDK2'}),1200);await scanCard(w,7);const s=state(w);
+  return [s.dev==='SDK2'&&s.playing&&noWake(s),s]});
+test('Spotify antwortet 2× mit 504 (still nochmal)',async()=>{const w=await boot();w.M.fail5xx=2;await scanCard(w,5);const s=state(w);
+  return [s.playing&&noRaw(s),s]});
+test('Seite per Handy-Kamera geöffnet: einmal antippen',async()=>{const w=await boot();await w.eval('playCard(5)');const a=state(w);
+  tap(w,()=>w.eval('mainAction()'));await sleep(2000);const b=state(w);return [!a.playing&&/Tippe/.test(a.status)&&b.playing&&b.dev==='SDK',{a,b}]});
+test('Notweg Spotify-App + „Spotify wecken“, danach Pause per Platte',async()=>{const w=await boot({pre:'M.authError=true'}); // alte Anmeldung ohne Browser-Erlaubnis
+  await w.eval('playCard(5)');await sleep(300);const a=state(w);
+  // „Spotify wecken“: Spotify kommt nach vorne, Seite in den Hintergrund und zurück
+  tap(w,()=>w.eval("WAKE&&(WAKE.armed=true)"));w.M.front=true;
+  w.eval("Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true});document.dispatchEvent(new Event('visibilitychange'))");await sleep(1500);
+  w.M.front=false;w.eval("Object.defineProperty(document,'visibilityState',{value:'visible',configurable:true});document.dispatchEvent(new Event('visibilitychange'))");await sleep(3000);
+  const b=state(w);tap(w,()=>w.eval('mainAction()'));await sleep(800);const c=state(w);
+  return [/schläft/.test(a.status)&&b.dev==='IPH'&&b.playing&&b.spin&&!c.spin&&!/^spotify:track:T/.test(c.uri),{a,b,c}]});
+test('Neu laden, während die Spotify-App ein Lied spielt → hört auf',async()=>{const w=await boot();
+  w.M.st={playing:true,uri:'spotify:track:T5',queue:[],dev:'IPH',pos:5000,t:Date.now()};await w.eval('stopOld()');const s=state(w);
+  return [s.uri!=='spotify:track:T5'||!s.playing,s]});
+test('Ohne Anmeldung: 30 Sek. von Deezer, kein Spotify',async()=>{const w=await boot({login:false,mode:'clip'});await scanCard(w,3);const s=state(w);
+  return [s.clipPlaying&&s.mode==='clip'&&!w.M.plays.length,s]});
+// ---------- Ausführen ----------
+(async()=>{SRC=await fetch(new URLSearchParams(location.search).get('src')||'../index.html',{cache:'no-store'}).then(r=>r.text());
+  const out=document.getElementById('out');let ok=0;window.RESULTS=[];
+  for(const t of T){let pass=false,info;try{[pass,info]=await Promise.race([t.fn(),sleep(20000).then(()=>[false,'Zeitüberschreitung'])])}catch(e){info='Fehler: '+e.message}
+    const errs=info&&(info.errors||(info.b&&info.b.errors)||[]);if(errs&&errs.length)pass=false;
+    window.RESULTS.push({name:t.name,pass,info});ok+=pass;
+    const li=document.createElement('li');li.className=pass?'ok':'bad';li.innerHTML=(pass?'✓ ':'✗ ')+t.name+(pass?'':'<pre>'+JSON.stringify(info,null,1)+'</pre>');out.append(li)}
+  document.getElementById('sum').textContent=ok+' von '+T.length+' bestanden';window.DONE={ok,total:T.length}})();
+</script></body></html>
