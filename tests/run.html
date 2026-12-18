@@ -38,7 +38,7 @@ window.fetch=async(url,o={})=>{url=String(url);
   return R(404,{error:{message:'?'}})};
 // Browser-Player (Web Playback SDK)
 window.Spotify={Player:class{constructor(o){this.l={};M.pl=this}addListener(e,cb){this.l[e]=cb}
-  connect(){setTimeout(()=>{if(M.authError)return this.l.authentication_error({message:'Invalid token scopes.'});M.sdkId=M.sdkId||'SDK';this.l.ready({device_id:M.sdkId})},200);return Promise.resolve(true)}
+  connect(){setTimeout(()=>{if(M.authError||M.authWarn)this.l.authentication_error({message:'Invalid token scopes.'});if(M.authError)return;M.sdkId=M.sdkId||'SDK';this.l.ready({device_id:M.sdkId})},200);return Promise.resolve(true)}
   activateElement(){M.sdkAct=true} // streng: hilft nach einem Deezer-Ausschnitt nicht, nur resume() direkt im Antippen
   async pause(){M.st.pos=M.prog();if(M.st.dev===M.sdkId)M.st.playing=false}
   async resume(){if(M.st.dev!==M.sdkId)return;if(M.gesture){M.clipBroke=false;M.sdkAct=true}if(M.sdkSound()){M.st.t=Date.now();M.st.playing=true}}
@@ -60,14 +60,16 @@ HTMLMediaElement.prototype.play=function(){const real=this.src&&!this.src.starts
 HTMLMediaElement.prototype.pause=function(){fakePaused.set(this,true)};
 HTMLMediaElement.prototype.load=function(){};
 Object.defineProperty(HTMLMediaElement.prototype,'duration',{get(){return 30}});
+if(!window.MediaMetadata)window.MediaMetadata=class{constructor(o){Object.assign(this,o)}};
+if(!navigator.mediaSession)Object.defineProperty(navigator,'mediaSession',{value:{metadata:null,playbackState:'none',setActionHandler(){},setPositionState(){}}});
 window.addEventListener('error',e=>M.errors.push(String(e.message)));
 window.addEventListener('unhandledrejection',e=>M.errors.push('unhandled: '+(e.reason&&e.reason.message||e.reason)));
 `;
 // ---------- Werkzeuge ----------
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let SRC='';
-async function boot({login=true,mode='spotify',pre=''}={}){
-  localStorage.clear();if(login){localStorage.r='x';localStorage.t='x';localStorage.exp=Date.now()+3e6;localStorage.scope='streaming'}
+async function boot({login=true,mode='spotify',pre='',scope='user-modify-playback-state user-read-playback-state streaming'}={}){
+  localStorage.clear();sessionStorage.clear();if(login){localStorage.r='x';localStorage.t='x';localStorage.exp=Date.now()+3e6;localStorage.scope=scope}
   localStorage.mode=mode;localStorage.debug='1';
   const f=document.getElementById('f');
   const html=SRC.replace('<head>','<head><base href="'+new URL('../',location.href).href+'"><script>'+(MOCK+';'+pre).replace(/<\/script>/g,'<\\/script>')+'<\/script>');
@@ -112,6 +114,7 @@ test('Spotify antwortet 2× mit 504 (still nochmal)',async()=>{const w=await boo
 test('Seite per Handy-Kamera geöffnet: einmal antippen',async()=>{const w=await boot();await w.eval('playCard(5)');const a=state(w);
   tap(w,()=>w.eval('mainAction()'));await sleep(2000);const b=state(w);return [!a.playing&&/Tippe/.test(a.status)&&b.playing&&b.dev==='SDK',{a,b}]});
 test('Notweg Spotify-App + „Spotify wecken“, danach Pause per Platte',async()=>{const w=await boot({pre:'M.authError=true'}); // alte Anmeldung ohne Browser-Erlaubnis
+  await w.eval('playCard(5)'); // 1. Mal: Bitte um neue Anmeldung; sie scannt trotzdem weiter
   await w.eval('playCard(5)');await sleep(300);const a=state(w);
   // „Spotify wecken“: Spotify kommt nach vorne, Seite in den Hintergrund und zurück
   tap(w,()=>w.eval("WAKE&&(WAKE.armed=true)"));w.M.front=true;
@@ -124,6 +127,15 @@ test('Neu laden, während die Spotify-App ein Lied spielt → hört auf',async()
   return [s.uri!=='spotify:track:T5'||!s.playing,s]});
 test('Ohne Anmeldung: 30 Sek. von Deezer, kein Spotify',async()=>{const w=await boot({login:false,mode:'clip'});await scanCard(w,3);const s=state(w);
   return [s.clipPlaying&&s.mode==='clip'&&!w.M.plays.length,s]});
+for(const [label,opt] of [['gespeichert ohne „streaming“',{scope:'user-modify-playback-state user-read-playback-state'}],['Spotify lehnt Browser-Player ab',{pre:'M.authError=true'}]])
+test('Alte Anmeldung ('+label+'): einmal „Neu mit Spotify verbinden“, kein Wecken',async()=>{const w=await boot(opt);await scanCard(w,5);const s=state(w);
+  const btn=[...w.document.querySelectorAll('#actions button')].find(b=>/Neu mit Spotify verbinden/.test(b.textContent));
+  const log=w.document.getElementById('dlog')?w.document.getElementById('dlog').textContent:'';
+  return [!!btn&&/Einmal neu mit Spotify verbinden/.test(s.status)&&!w.M.plays.length&&!/Browser-Player bereit/.test(log)&&w.eval("sessionStorage.card")==='5',{...s,log:log.slice(0,400)}]});
+test('Spotify meldet „Invalid token scopes“, Browser-Player wird trotzdem bereit → spielt im Browser',async()=>{const w=await boot({pre:'M.authWarn=true'});await sleep(2800);await scanCard(w,5);const s=state(w);
+  return [s.dev==='SDK'&&s.playing&&s.spin&&noWake(s),s]});
+test('Sperrbildschirm: kein Kartenname, kein Songtitel',async()=>{const w=await boot({mode:'clip'});await scanCard(w,19);const m=w.navigator.mediaSession&&w.navigator.mediaSession.metadata;
+  const t=m?m.title+'|'+m.artist+'|'+m.album:'(keine Media Session)';return [!!m&&!/Karte|19/.test(t)&&m.artist==='Sister Hitster',{t}]});
 // ---------- Ausführen ----------
 (async()=>{SRC=await fetch(new URLSearchParams(location.search).get('src')||'../index.html',{cache:'no-store'}).then(r=>r.text());
   const out=document.getElementById('out');let ok=0;window.RESULTS=[];

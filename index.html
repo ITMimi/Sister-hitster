@@ -246,7 +246,7 @@ async function login(){
   const v=b64(crypto.getRandomValues(new Uint8Array(48)));
   localStorage.v=v;
   const c=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
-  location='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',redirect_uri:REDIRECT,code_challenge_method:'S256',code_challenge:c,scope:'user-modify-playback-state user-read-playback-state streaming'});
+  location='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',redirect_uri:REDIRECT,code_challenge_method:'S256',code_challenge:c,scope:'user-modify-playback-state user-read-playback-state streaming user-read-email user-read-private'});
 }
 async function token(params){
   const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',body:new URLSearchParams({client_id:CLIENT_ID,...params})});
@@ -255,7 +255,7 @@ async function token(params){
   localStorage.t=j.access_token;
   localStorage.exp=Date.now()+(j.expires_in-60)*1000;
   if(j.refresh_token)localStorage.r=j.refresh_token;
-  if(j.scope)localStorage.scope=j.scope;
+  if(j.scope){localStorage.scope=j.scope;dlog('Anmeldung erlaubt: '+j.scope)}
 }
 async function api(path,method='GET',body,tries=0){
   if(!localStorage.r)throw Error('Bitte zuerst anmelden.');
@@ -309,20 +309,24 @@ async function queue(uri){const s=await silenceUri();return uri?(s?[uri,...Array
 // ===== Musik direkt hier im Browser (Spotify Web Playback SDK) =====
 // Hauptweg: die Seite selbst ist der Spotify-Player. Keine Spotify-App nötig, kein Titel zu sehen.
 // Geht das nicht (alte Anmeldung ohne Erlaubnis, kein Premium, Browser-Eigenheiten), läuft alles wie bisher über die Spotify-App.
-let SDKFAIL=0,SDKURI='',SDKBLOCK=false; // SDKBLOCK: Browser hat den Ton gerade blockiert // SDKURI: Lied, das der Browser-Player geladen hat
+let SDKFAIL=0,SDKURI='',SDKBLOCK=false,RELOGASKED=false,SDKAUTH=null; // SDKAUTH: läuft gerade die Prüfung nach „Invalid token scopes“ // SDKBLOCK: Browser hat den Ton gerade blockiert // SDKURI: Lied, das der Browser-Player geladen hat
 let SDKP=null,SDKID='',SDKBAD='',SDKACT=false,SDKREADY=Promise.resolve(false);
 const sdkMaybe=()=>!!localStorage.r&&!SDKBAD&&WHERE()===''; // könnte klappen
 const sdkOk=()=>sdkMaybe()&&!!SDKID&&SDKACT;            // bereit und schon einmal angetippt
 function sdkInit(){
   if(SDKP||SDKBAD||!localStorage.r||window.onSpotifyWebPlaybackSDKReady)return;
+  dlog('Anmeldung: '+(localStorage.scope||'(unbekannt)'));
+  if(localStorage.scope&&!/\bstreaming\b/.test(localStorage.scope)){SDKBAD='authentication_error';dlog('Browser-Player geht nicht: alte Anmeldung ohne Browser-Erlaubnis');return}
   SDKREADY=new Promise(res=>{
-    const bad=(why,e)=>{SDKBAD=why;dlog('Browser-Player geht nicht: '+why+' '+(e&&e.message||''));res(false);modeSwitch()};
+    const bad=(why,e)=>{SDKBAD=why;SDKID='';dlog('Browser-Player geht nicht: '+why+' '+(e&&e.message||''));res(false);modeSwitch()};
     window.onSpotifyWebPlaybackSDKReady=()=>{
       SDKP=new Spotify.Player({name:'Sister Hitster',volume:1,getOAuthToken:async cb=>{
         try{if(Date.now()>+localStorage.exp)await token({grant_type:'refresh_token',refresh_token:localStorage.r})}catch(e){}cb(localStorage.t)}});
-      SDKP.addListener('ready',({device_id})=>{SDKID=device_id;dlog('Browser-Player bereit');res(true)});
+      SDKP.addListener('ready',({device_id})=>{if(SDKBAD&&SDKBAD!=='authentication_error')return;SDKBAD='';SDKID=device_id;dlog('Browser-Player bereit');res(true)});
       SDKP.addListener('not_ready',()=>{SDKID='';dlog('Browser-Player offline')});
-      for(const ev of ['initialization_error','authentication_error','account_error'])SDKP.addListener(ev,e=>bad(ev,e));
+      for(const ev of ['initialization_error','account_error'])SDKP.addListener(ev,e=>bad(ev,e));
+      SDKP.addListener('authentication_error',e=>{dlog('Browser-Player meldet: '+(e&&e.message||'')+' (prüfe, ob er trotzdem bereit wird)');
+        SDKAUTH=new Promise(ok=>setTimeout(()=>{if(!SDKID&&!SDKBAD)bad('authentication_error',e);ok()},2500))});
       SDKP.addListener('playback_error',e=>dlog('Browser-Player Fehler: '+(e&&e.message||'')));
       SDKP.addListener('autoplay_failed',()=>{SDKBLOCK=true;dlog('Browser-Player: Ton blockiert, bitte antippen')});
       SDKP.connect().then(ok=>{if(!ok)bad('connect')})};
@@ -513,14 +517,14 @@ async function findTrack(s){
   return localStorage[key]=best.id;
 }
 async function playCard(n){
-  dlog('Karte '+n+' · Modus '+WANT()+' · Gerät '+(WHERE()?localStorage.whereName:'dieses Handy'));
-  WAKE=null;++LATE;
+  dlog('Karte '+n+' · Modus '+WANT()+(WANT()==='spotify'?' · '+(sdkMaybe()?'Browser-Player':'Spotify-App ('+(SDKBAD||'kein Browser-Player')+')'):''));
+  WAKE=null;const me=++LATE;
   const s=songs()[n-1];
   if(!s)return show('Karte '+n+' gibt es nicht.');
   current=n;setDisc('num',n);
   curSong=s;saved=null;NEEDTAP=false;
   // Browser-Player: erst bereit sein lassen; noch nie angetippt (Seite per Handy-Kamera geöffnet)? Dann einmal antippen lassen
-  if(sdkMaybe()){await SDKREADY;
+  if(sdkMaybe()){await SDKREADY;if(SDKAUTH&&!SDKID)await SDKAUTH;if(me!==LATE)return; // inzwischen neue Karte
     if(SDKID&&!SDKACT&&!SDKBAD&&WANT()==='spotify'){if(MODE==='spotify'&&DEV&&DEV!==SDKID)spPause().catch(()=>{});CLIP.pause();NEEDTAP=true;paused=true;setDisc('spin',false);
       show('Tippe auf die Platte, dann geht es los.');actions(['scan']);return}}
   if(WANT()==='clip'){
@@ -529,6 +533,8 @@ async function playCard(n){
     ++SEQ;songUri='';
     return playClip(s)}
   if(!localStorage.r){sessionStorage.card=n;return needLogin()}
+  if(SDKBAD==='authentication_error'&&!RELOGASKED){RELOGASKED=true;sessionStorage.card=n;CLIP.pause();setDisc('spin',false);paused=true;
+    show('Einmal neu mit Spotify verbinden, damit das ganze Lied direkt hier spielt.');return actions(['relogin','scan'])}
   show('Karte '+n+' wird geladen …');
   let r,uri='';
   try{uri='spotify:track:'+(s.id||await findTrack(s));r=await playSong(uri)}catch(e){r=e}
@@ -592,9 +598,10 @@ setInterval(()=>{let pos=0,dur=0;
   if(!dur||!isFinite(dur))return $('prog').hidden=true;
   pos=Math.max(0,Math.min(pos,dur));$('prog').hidden=false;$('pfill').style.width=(pos/dur*100)+'%';$('ptime').textContent=mmss(pos)+' / '+mmss(dur)},250);
 // Sperrbildschirm (30-Sek.-Ausschnitt): „Sister Hitster“ mit Platten-Bild, ohne Liedtitel
+const SWEET=['Ich hab dich mehr lieb','Hits kommen und gehen. Schwestern bleiben.','Mimi & Caro on repeat','Beste Schwester, bester Song','Für immer im Duett','Lauter, das ist unser Lied!','Schwesternherz in Dauerschleife'];
 function lockScreen(n){if(!('mediaSession'in navigator)||!window.MediaMetadata)return;
-  try{navigator.mediaSession.metadata=new MediaMetadata({title:'Karte '+n,artist:'Sister Hitster',album:'Sister Hitster',
-    artwork:[{src:new URL('icon-512.png',location.href).href,sizes:'512x512',type:'image/png'},{src:new URL('icon-180.png',location.href).href,sizes:'180x180',type:'image/png'}]})}catch(e){}}
+  try{navigator.mediaSession.metadata=new MediaMetadata({title:SWEET[(n||0)%SWEET.length],artist:'Sister Hitster',album:'Beste-Schwestern-Mix',
+    artwork:[{src:new URL('icon-512.png',document.baseURI).href,sizes:'512x512',type:'image/png'},{src:new URL('icon-180.png',document.baseURI).href,sizes:'180x180',type:'image/png'}]})}catch(e){}}
 // Spiel-Bildschirm
 let current=0,paused=false;
 function setDisc(what,v){
@@ -610,6 +617,7 @@ const BTN={
   back:['−10 Sek.',()=>jump(-10)],
   fwd:['+10 Sek.',()=>jump(10)],
   login:['Mit Spotify verbinden',()=>login()],
+  relogin:['Neu mit Spotify verbinden',()=>{['r','exp','t','scope'].forEach(k=>delete localStorage[k]);login()}],
 };
 // 10 Sekunden vor/zurück
 async function jump(sec){
@@ -856,7 +864,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v38';
+const VERSION='v39';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 {const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}
