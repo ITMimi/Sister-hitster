@@ -399,11 +399,6 @@ function watchEnd(st){clearTimeout(endTimer);if(!st||!st.item)return;
     if(on&&LIMIT){const sil=await silenceUri();if(MODE!=='spotify'||paused)return;
       await (sil?api('/me/player/play?device_id='+DEV,'PUT',{uris:Array(SIL_N).fill(sil)}):api('/me/player/pause?device_id='+DEV,'PUT')).catch(()=>{})}
     saved={uri:songUri,pos:0};paused=true;setDisc('spin',false)},Math.max(1000,end-st.progress_ms+(LIMIT?0:1500)))}
-// Spielt Spotify gerade auf dem gewählten Gerät? (dann darf es nicht einschlafen)
-async function spAwake(){
-  if(!localStorage.r)return false;
-  const st=await api('/me/player').catch(()=>null),d=st&&st.device;
-  return !!(st&&st.is_playing&&d&&(WHERE()?d.id===WHERE()||d.name===localStorage.whereName:d.type==='Smartphone'))}
 // „Pause“ = auf Stille umschalten (echte Pause würde das iPhone-Spotify einschlafen lassen)
 async function spPause(){
   ++SEQ;clearTimeout(endTimer);setDisc('spin',false);paused=true;
@@ -500,15 +495,8 @@ async function playCard(n){
     if(SDKID&&!SDKACT&&!SDKBAD&&WANT()==='spotify'){if(MODE==='spotify'&&DEV&&DEV!==SDKID)spPause().catch(()=>{});CLIP.pause();NEEDTAP=true;paused=true;setDisc('spin',false);
       show('Tippe auf die Platte, dann geht es los.');actions(['scan']);return}}
   if(WANT()==='clip'){
-    // Spielt der Browser-Player: anhalten und den echten 30-Sek.-Ausschnitt nehmen (deutlich hörbar ein anderer Modus).
-    // Nur wenn die Spotify-App spielt: 30 Sek. über Spotify, denn Ton aus dem Browser würde die App anhalten (danach schläft sie).
-    if(MODE==='spotify'&&DEV&&DEV===SDKID){++SEQ;clearTimeout(endTimer);SDKP.pause().catch(()=>{});songUri=''}
-    else if(!sdkOk()&&await spAwake()){
-      try{const r=await playSong('spotify:track:'+(s.id||await findTrack(s)),0,30000);
-        if(r==='stale')return;
-        if(r===true){$('toast').textContent='♪ Neues Lied (30 Sek.)';$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500);return}}
-      catch(e){dlog('30 Sek. über Spotify ging nicht: '+e.message)}}
-    if(MODE==='spotify'&&DEV)spPause().catch(()=>{});
+    // „30 Sek.“ ist immer der Deezer-Ausschnitt (meist der Refrain, die beste Stelle). Spotify vorher anhalten, damit nichts doppelt läuft.
+    if(MODE==='spotify'&&DEV){clearTimeout(endTimer);spPause().catch(()=>{})}
     ++SEQ;songUri='';
     return playClip(s)}
   if(!localStorage.r){sessionStorage.card=n;return needLogin()}
@@ -843,7 +831,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v34';
+const VERSION='v35';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 {const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}
