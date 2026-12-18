@@ -292,6 +292,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const same=(it,u)=>!!it&&(it.uri===u||!!(it.linked_from&&it.linked_from.uri===u));
 // Wo das Lied gerade ist (für Pause/Weiter und den Balken), hier mitgerechnet statt ständig nachzufragen
 let PROG=null;const estPos=()=>PROG?Math.min(PROG.pos+(Date.now()-PROG.at),PROG.dur):0;
+let LATE=0; // Zähler: spätes Anspringen nur für den letzten Versuch übernehmen
 let DEV='',DEVNAME='',SEQ=0,songUri='',saved=null,endTimer=0,shuffled='',LIMIT=0; // LIMIT: 30 000 = nur 30 Sek. (Modus „30 Sek.“ über Spotify)
 async function silenceUri(){
   if(localStorage.sil)return localStorage.sil;
@@ -358,7 +359,7 @@ async function start(id,uris,pos,want,gone=()=>false){
   return null}
 // Ganzes Lied abspielen. Antwort: true, 'asleep' (Gerät schläft/fehlt) oder 'stale' (inzwischen neue Karte)
 async function playSong(uri,pos=0,limit=0){
-  const seq=++SEQ;clearTimeout(endTimer);
+  const seq=++SEQ,late=++LATE;clearTimeout(endTimer);
   const d=await pickDevice();
   if(seq!==SEQ)return 'stale';
   if(!d.id){DEVNAME=d.name;return 'asleep'}
@@ -367,9 +368,8 @@ async function playSong(uri,pos=0,limit=0){
   let st=await start(d.id,q,pos,uri,()=>seq!==SEQ);
   if(seq!==SEQ)return 'stale';
   if(!st&&d.sdk&&seq===SEQ){SDKBAD='kein Ton';dlog('→ Browser-Player spielt nicht, nehme Spotify-App');return playSong(uri,pos,limit)}
-  if(!st){DEVNAME=d.name;dlog('→ Spotify spielt nicht');return 'asleep'}
-  DEV=d.id;DEVNAME=d.name;songUri=uri;saved=null;MODE='spotify';LIMIT=limit;WAKE=null;CLIP.pause();dlog('→ läuft auf '+d.name+(limit?' (30 Sek.)':''));
-  setDisc('spin',true);paused=false;show('');actions(['ctrl','scan']);
+  if(!st){DEVNAME=d.name;dlog('→ Spotify spielt nicht');lateStart(d,uri,limit,late);return 'asleep'}
+  nowPlaying(d,uri,limit);
   if(pos>3000&&st.progress_ms<pos-3000){dlog('→ springe zu '+Math.round(pos/1000)+' s');await api('/me/player/seek?position_ms='+Math.round(pos)+'&device_id='+d.id,'PUT').catch(()=>{});st={...st,progress_ms:pos}} // Spotify hat die Stelle ignoriert
   watchEnd(st);
   if(pos>3000)setTimeout(async()=>{if(seq!==SEQ||paused)return; // nachprüfen, ob Spotify wirklich an der Stelle ist
@@ -377,6 +377,16 @@ async function playSong(uri,pos=0,limit=0){
     if(c.progress_ms<pos-2000){dlog('→ Stelle stimmt nicht ('+Math.round(c.progress_ms/1000)+' s), springe zu '+Math.round(pos/1000)+' s');
       await api('/me/player/seek?position_ms='+Math.round(pos)+'&device_id='+d.id,'PUT').catch(()=>{});watchEnd({item:c.item,progress_ms:pos})}},2000);
   return true}
+// Ab hier läuft das Lied: Anzeige, Platte (dreht sich, Antippen = Pause) und Knöpfe einschalten
+function nowPlaying(d,uri,limit){
+  DEV=d.id;DEVNAME=d.name;songUri=uri;saved=null;MODE='spotify';LIMIT=limit;WAKE=null;NEEDTAP=false;CLIP.pause();dlog('→ läuft auf '+d.name+(limit?' (30 Sek.)':''));
+  setDisc('spin',true);paused=false;show('');actions(['ctrl','scan'])}
+// Spotify (iPhone-App) springt manchmal erst Sekunden später an. Dann trotzdem als „läuft“ anzeigen, mit Pause.
+async function lateStart(d,uri,limit,late){
+  for(let i=0;i<8;i++){await sleep(1000);if(late!==LATE)return;
+    const st=await api('/me/player').catch(()=>null);if(late!==LATE)return;
+    if(st&&st.is_playing&&st.device&&st.device.id===d.id&&same(st.item,uri)&&st.progress_ms>0){
+      ++SEQ;dlog('→ läuft doch (spät angesprungen)');nowPlaying(d,uri,limit);watchEnd(st);return}}}
 // Wenn das Lied zu Ende ist, läuft die Stille: Platte anhalten, ▶ spielt das Lied dann nochmal von vorn
 // Im Modus „30 Sek.“ (über Spotify) wird nach 30 Sekunden auf Stille umgeschaltet
 function watchEnd(st){clearTimeout(endTimer);if(!st||!st.item)return;
@@ -402,6 +412,7 @@ async function spPause(){
   if(mine&&st&&same(st.item,songUri))saved.pos=st.progress_ms;
   dlog('Pause bei '+Math.round(saved.pos/1000)+' s');
   if(!DEV)return;
+  if(DEV===SDKID&&SDKP)return SDKP.pause().catch(()=>{}); // Browser-Player: echte Pause (schläft nicht ein)
   const s=await silenceUri();
   await (s?api('/me/player/play?device_id='+DEV,'PUT',{uris:Array(SIL_N).fill(s)}):api('/me/player/pause?device_id='+DEV,'PUT')).catch(()=>{})}
 async function spResume(pos){
@@ -416,7 +427,7 @@ const CLIP=new Audio();CLIP.preload='auto';
 async function clipPlay(){try{await CLIP.play()}catch(e){if(e.name!=='AbortError')throw e;await new Promise(r=>setTimeout(r,300));CLIP.load();await CLIP.play()}}
 CLIP.onended=()=>{setDisc('spin',false);paused=true;CLIP.currentTime=0};
 // Mit Spotify-Anmeldung nie: schon ein stummer Ton im Browser hält auf dem iPhone Spotify an (danach schläft es)
-function unlockAudio(){sdkActivate();if(unlocked||localStorage.r)return;unlocked=true;if(CLIP.src&&!CLIP.src.startsWith('data:'))return; // schon ein Lied geladen: nicht überschreiben
+function unlockAudio(){sdkActivate();if(unlocked||(localStorage.r&&!sdkMaybe()))return; // Browser-Player: Spotify-App ist nicht im Spiel, Freischalten schadet nichtunlocked=true;if(CLIP.src&&!CLIP.src.startsWith('data:'))return; // schon ein Lied geladen: nicht überschreiben
   CLIP.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';CLIP.play().catch(()=>{})}
 function jsonp(url){return new Promise((res,rej)=>{const cb='dz'+Math.random().toString(36).slice(2),el=document.createElement('script');
   const t=setTimeout(()=>{clean();rej(Error('Deezer antwortet nicht.'))},8000);
@@ -479,18 +490,20 @@ async function findTrack(s){
 }
 async function playCard(n){
   dlog('Karte '+n+' · Modus '+WANT()+' · Gerät '+(WHERE()?localStorage.whereName:'dieses Handy'));
-  WAKE=null;
+  WAKE=null;++LATE;
   const s=songs()[n-1];
   if(!s)return show('Karte '+n+' gibt es nicht.');
   current=n;setDisc('num',n);
   curSong=s;saved=null;NEEDTAP=false;
   // Browser-Player: erst bereit sein lassen; noch nie angetippt (Seite per Handy-Kamera geöffnet)? Dann einmal antippen lassen
   if(sdkMaybe()){await SDKREADY;
-    if(SDKID&&!SDKACT&&!SDKBAD){if(MODE==='spotify'&&DEV&&DEV!==SDKID)spPause().catch(()=>{});CLIP.pause();NEEDTAP=true;paused=true;setDisc('spin',false);
+    if(SDKID&&!SDKACT&&!SDKBAD&&WANT()==='spotify'){if(MODE==='spotify'&&DEV&&DEV!==SDKID)spPause().catch(()=>{});CLIP.pause();NEEDTAP=true;paused=true;setDisc('spin',false);
       show('Tippe auf die Platte, dann geht es los.');actions(['scan']);return}}
   if(WANT()==='clip'){
-    // iPhone: Ton aus dem Browser würde Spotify anhalten (danach schläft es). Ist Spotify wach, laufen die 30 Sek. darum über Spotify.
-    if(sdkOk()||await spAwake()){
+    // Spielt der Browser-Player: anhalten und den echten 30-Sek.-Ausschnitt nehmen (deutlich hörbar ein anderer Modus).
+    // Nur wenn die Spotify-App spielt: 30 Sek. über Spotify, denn Ton aus dem Browser würde die App anhalten (danach schläft sie).
+    if(MODE==='spotify'&&DEV&&DEV===SDKID){++SEQ;clearTimeout(endTimer);SDKP.pause().catch(()=>{});songUri=''}
+    else if(!sdkOk()&&await spAwake()){
       try{const r=await playSong('spotify:track:'+(s.id||await findTrack(s)),0,30000);
         if(r==='stale')return;
         if(r===true){$('toast').textContent='♪ Neues Lied (30 Sek.)';$('toast').classList.add('on');setTimeout(()=>$('toast').classList.remove('on'),2500);return}}
@@ -658,22 +671,27 @@ function offer(n){
   playCard(+n).catch(e=>{show(e);setDisc('num',n);actions(['scan'])});
 }
 // Kamera bleibt nach der ersten Freigabe an (nur ausgeblendet), damit das Handy nicht bei jedem Scan neu fragt.
-let stream,scanning=false,camOff;
-function stopScan(){scanning=false;$('scanner').classList.remove('on');if(stream)stream.getVideoTracks().forEach(t=>t.enabled=false);$('v').pause();clearTimeout(camOff);camOff=setTimeout(killCam,15*60*1000)}
+let stream,scanning=false,camOff,CAMTRY=0;
+function stopScan(){scanning=false;CAMTRY=0;$('scanner').classList.remove('on');if(stream)stream.getVideoTracks().forEach(t=>t.enabled=false);$('v').pause();clearTimeout(camOff);camOff=setTimeout(killCam,15*60*1000)}
 function killCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null}
+// iPhone: nach einem Ausflug in eine andere App (z. B. Spotify) ist die Kamera oft nur noch schwarz. Darum dann frisch anfordern.
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&!scanning)killCam()});
 async function scan(){
   try{
     const v=$('v'),cv=document.createElement('canvas'),x=cv.getContext('2d',{willReadFrequently:true});
     $('scanner').classList.add('on');
     clearTimeout(camOff);scanning=true;
-    if(!stream||!stream.getTracks().some(t=>t.readyState==='live')){
+    if(!stream||!stream.getVideoTracks().some(t=>t.readyState==='live'&&!t.muted)){killCam();
       stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
       v.srcObject=stream;
     }
     stream.getVideoTracks().forEach(t=>t.enabled=true);
     await v.play();
+    const t0=Date.now(),sid=stream;
     (function tick(){
       if(!scanning||!stream)return;
+      if(v.videoWidth)CAMTRY=0;
+      else if(Date.now()-t0>2500&&CAMTRY<1&&stream===sid){CAMTRY++;dlog('Kamera schwarz, neu starten');killCam();return scan()}
       if(v.videoWidth){
         cv.width=v.videoWidth;cv.height=v.videoHeight;x.drawImage(v,0,0);
         const q=jsQR(x.getImageData(0,0,cv.width,cv.height).data,cv.width,cv.height);
@@ -825,7 +843,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v33';
+const VERSION='v34';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 {const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}
