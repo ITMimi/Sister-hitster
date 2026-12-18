@@ -18,6 +18,7 @@ M.sdkSound=()=>M.sdkAct&&!(M.sdkStrict&&M.clipBroke);
 window.fetch=async(url,o={})=>{url=String(url);
   if(url.includes('accounts.spotify.com'))return R(200,{access_token:'x',expires_in:3600,scope:'streaming'});
   if(!url.includes('api.spotify.com'))return R(200,{});
+  if(M.lat)await new Promise(r=>setTimeout(r,M.lat)); // Netz-Verzögerung
   const u=new URL(url),p=u.pathname.replace('/v1',''),m=o.method||'GET',q=u.searchParams,id=q.get('device_id');
   if(M.fail5xx>0&&p!=='/search'){M.fail5xx--;return R(504,{error:{message:'Gateway Timeout'}})}
   if(p==='/search'){const qq=q.get('q');if(qq.startsWith('isrc:QZTAX'))return R(200,{tracks:{items:[{id:'SIL',uri:'spotify:track:SIL',duration_ms:600000}]}});
@@ -41,7 +42,7 @@ window.Spotify={Player:class{constructor(o){this.l={};M.pl=this}addListener(e,cb
   connect(){setTimeout(()=>{if(M.authError||M.authWarn)this.l.authentication_error({message:'Invalid token scopes.'});if(M.authError)return;M.sdkId=M.sdkId||'SDK';this.l.ready({device_id:M.sdkId})},200);return Promise.resolve(true)}
   activateElement(){M.sdkAct=true;if(M.gesture)M.actInTap=true} // streng: hilft nach einem Deezer-Ausschnitt nicht, nur resume() direkt im Antippen
   async pause(){M.st.pos=M.prog();if(M.st.dev===M.sdkId)M.st.playing=false}
-  async resume(){if(M.st.dev!==M.sdkId)return;if(M.gesture){M.clipBroke=false;M.sdkAct=true}if(M.sdkSound()){M.st.t=Date.now();M.st.playing=true}}
+  async resume(){if(M.st.dev!==M.sdkId)return;if(M.resumeDelay)await new Promise(r=>setTimeout(r,M.resumeDelay));if(M.gesture){M.clipBroke=false;M.sdkAct=true}if(M.sdkSound()){M.st.t=Date.now();M.st.playing=true}}
   async seek(ms){if(M.st.dev===M.sdkId){M.st.pos=ms;M.st.t=Date.now()}}
   async getCurrentState(){const s=M.st;if(s.dev!==M.sdkId)return null;return {paused:!s.playing,position:M.prog(),duration:DUR(s.uri),track_window:{current_track:{uri:s.uri}}}}}};
 // Skripte: Spotify-SDK und Deezer nicht laden, sondern nachbauen
@@ -110,10 +111,10 @@ test('Nächste Karte, während ein Lied läuft',async()=>{const w=await boot();a
 test('Browser-Player braucht 4 s für den ersten Ton',async()=>{const w=await boot();w.M.sdkDelay=4000;await scanCard(w,5);const s=state(w);
   return [s.dev==='SDK'&&s.playing&&s.spin&&!w.M.plays.some(x=>x.startsWith('IPH')),s]});
 test('Browser-Player kurz weg (neue Verbindung)',async()=>{const w=await boot();await scanCard(w,5);
-  w.M.pl.l.not_ready({});w.M.sdkId='SDK2';setTimeout(()=>w.M.pl.l.ready({device_id:'SDK2'}),1200);await scanCard(w,7);const s=state(w);
+  w.M.pl.l.not_ready({});w.M.sdkId='SDK2';const back=sleep(1200).then(()=>w.M.pl.l.ready({device_id:'SDK2'}));await scanCard(w,7);await back;const s=state(w); // Zeitgeber nicht in den nächsten Test laufen lassen
   return [s.dev==='SDK2'&&s.playing&&noWake(s),s]});
 test('Spotify antwortet 2× mit 504 (still nochmal)',async()=>{const w=await boot();w.M.fail5xx=2;await scanCard(w,5);const s=state(w);
-  return [s.playing&&noRaw(s),s]});
+  return [s.playing&&noRaw(s),{...s,log:w.document.getElementById('dlog').textContent.slice(-900)}]});
 test('Seite per Handy-Kamera geöffnet: einmal antippen',async()=>{const w=await boot();await w.eval('playCard(5)');const a=state(w);
   tap(w,()=>w.eval('mainAction()'));await sleep(2000);const b=state(w);return [!a.playing&&/Tippe/.test(a.status)&&b.playing&&b.dev==='SDK',{a,b}]});
 test('Notweg Spotify-App + „Spotify wecken“, danach Pause per Platte',async()=>{const w=await boot({pre:'M.authError=true'}); // alte Anmeldung ohne Browser-Erlaubnis
@@ -149,7 +150,15 @@ test('Von vorn beim 30-Sek.-Ausschnitt',async()=>{const w=await boot({mode:'clip
 test('Ganzes Lied → 30 Sek. → Pause → Weiter (iPhone)',async()=>{const w=await boot();await scanCard(w,5);
   tap(w,()=>toggle(w,0).click());await sleep(800);tap(w,()=>w.eval('mainAction()'));await sleep(300);const a=state(w);
   w.M.iosAudio=true;tap(w,()=>w.eval('mainAction()'));await sleep(800);const b=state(w);
-  return [!a.clipPlaying&&!a.spin&&!b.status.includes('Tippe')&&b.clipPlaying&&b.spin&&!b.playing,{a,b}]});
+  return [!a.clipPlaying&&!a.spin&&!w.eval('CLIP.src').startsWith('data:')&&!b.status.includes('Tippe')&&b.clipPlaying&&b.spin&&!b.playing,{a,b}]});
+test('Weiter dauert: zweites Antippen pausiert nicht wieder',async()=>{const w=await boot();w.M.lat=150;await scanCard(w,5);
+  tap(w,()=>w.eval('mainAction()'));await sleep(600);const a=state(w);w.M.resumeDelay=1500;w.M.sdkDelay=1500; // iPhone: Ton kommt erst nach 1,5 s
+  tap(w,()=>w.eval('mainAction()'));await sleep(600);tap(w,()=>w.eval('mainAction()'));await sleep(3500);const b=state(w);
+  return [!a.playing&&b.playing&&b.spin,{a,b}]});
+test('Nächste Karte: Ton in unter 1,5 s (Netz 150 ms)',async()=>{const w=await boot();w.M.lat=150;await scanCard(w,5);
+  const t0=Date.now();tap(w,()=>w.eval('unlockAudio()'));const p=w.eval('playCard(9)');let t=0;
+  for(let i=0;i<60;i++){await sleep(50);if(el(w,'#disc').classList.contains('spin')&&w.M.st.playing&&w.M.st.uri!==''&&!/geladen/.test(el(w,'#status').textContent)){t=Date.now()-t0;break}}
+  await p;const s=state(w);return [t>0&&t<1500&&s.playing,{ms:t,s}]});
 // ---------- Ausführen ----------
 (async()=>{SRC=await fetch(new URLSearchParams(location.search).get('src')||'../index.html',{cache:'no-store'}).then(r=>r.text());
   const out=document.getElementById('out');let ok=0;window.RESULTS=[];

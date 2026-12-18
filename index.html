@@ -341,7 +341,7 @@ async function sdkWait(){if(SDKID)return true;if(!SDKP||SDKBAD)return false;
 function sdkActivate(){if(!SDKP)return;try{SDKP.activateElement&&SDKP.activateElement()}catch(e){}SDKACT=true}
 // Prüfen, ob der Browser-Player wirklich spielt (gleiches Lied, Zeit läuft)
 async function sdkVerify(want,gone){let last=-1;
-  for(let i=0;i<22;i++){await sleep(i?350:300);if(gone()||SDKBLOCK)return null; // blockiert: gleich ums Antippen bitten // bis ca. 7 s: der erste Ton braucht manchmal etwas
+  for(let i=0;i<28;i++){await sleep(i?250:200);if(gone()||SDKBLOCK)return null; // blockiert: gleich ums Antippen bitten // bis ca. 7 s: der erste Ton braucht manchmal etwas
     const st=await SDKP.getCurrentState().catch(()=>null),t=st&&st.track_window&&st.track_window.current_track;
     if(st&&!st.paused&&t&&(t.uri===want||t.linked_from_uri===want||(t.linked_from&&t.linked_from.uri===want))){
       if(last>=0&&st.position>last)return {progress_ms:st.position,item:{uri:want,duration_ms:st.duration}};last=st.position}}
@@ -379,7 +379,7 @@ async function playSong(uri,pos=0,limit=0,noSdk=false){
   if(seq!==SEQ)return 'stale';
   if(d.needtap)return 'needtap';
   if(!d.id){DEVNAME=d.name;return 'asleep'}
-  if(!CLIP.paused){CLIP.pause();setDisc('spin',false);await sleep(300)} // sonst bleibt Spotify auf dem iPhone stumm
+  if(!CLIP.paused){CLIP.pause();if(!d.sdk){setDisc('spin',false);await sleep(300)}} // sonst bleibt die Spotify-App auf dem iPhone stumm
   const q=d.sdk?[uri]:await queue(uri);if(seq!==SEQ)return 'stale'; // Browser-Player braucht keine Stille
   let st=await start(d.id,q,pos,uri,()=>seq!==SEQ);
   if(seq!==SEQ)return 'stale';
@@ -408,7 +408,9 @@ function sdkTapResume(uri,pos){
   return sdkVerify(uri,()=>seq!==SEQ).then(st=>{if(seq!==SEQ)return true;if(!st)return false;
     SDKFAIL=0;nowPlaying({id:SDKID,name:'diesem Handy',sdk:true},uri,0);watchEnd(st);return true})}
 const uriOf=s=>s&&(s.id?'spotify:track:'+s.id:localStorage['id2:'+s.artist+'|'+s.title]?'spotify:track:'+localStorage['id2:'+s.artist+'|'+s.title]:'');
+let TAPT=0; // Zeitpunkt Antippen/Scannen, für „Ton nach X s“ im Protokoll
 function nowPlaying(d,uri,limit){
+  if(TAPT){dlog('Karte '+current+': Ton nach '+((Date.now()-TAPT)/1000).toFixed(1)+' s');TAPT=0}
   DEV=d.id;DEVNAME=d.name;songUri=uri;saved=null;MODE='spotify';LIMIT=limit;WAKE=null;NEEDTAP=false;CLIP.pause();dlog('→ läuft auf '+d.name+(limit?' (30 Sek.)':''));
   setDisc('spin',true);paused=false;show('');actions(['ctrl','scan'])}
 // Spotify (iPhone-App) springt manchmal erst Sekunden später an. Dann trotzdem als „läuft“ anzeigen, mit Pause.
@@ -434,6 +436,7 @@ function watchEnd(st){clearTimeout(endTimer);if(!st||!st.item)return;
 // „Pause“ = auf Stille umschalten (echte Pause würde das iPhone-Spotify einschlafen lassen)
 async function spPause(){
   ++SEQ;clearTimeout(endTimer);setDisc('spin',false);paused=true;
+  if(DEV&&DEV===SDKID&&SDKP)SDKP.pause().catch(()=>{}); // Browser-Player sofort anhalten, Stelle danach ermitteln
   const mine=!saved;if(mine)saved={uri:songUri,pos:estPos()};
   const st=await api('/me/player').catch(()=>null);
   if(mine&&st&&same(st.item,songUri))saved.pos=st.progress_ms;
@@ -456,7 +459,8 @@ async function clipPlay(){try{await CLIP.play()}catch(e){if(e.name!=='AbortError
 CLIP.onended=()=>{setDisc('spin',false);paused=true;CLIP.currentTime=0};
 // Mit Spotify-Anmeldung nie: schon ein stummer Ton im Browser hält auf dem iPhone Spotify an (danach schläft es)
 function unlockAudio(){if(WANT()==='spotify')sdkActivate(); // nur bei „Ganzes Lied“: im 30-Sek.-Modus unterbricht das auf dem iPhone den Ausschnitt
-  if(unlocked||(localStorage.r&&!sdkMaybe()))return; // Browser-Player: Spotify-App ist nicht im Spiel, Freischalten schadet nichtunlocked=true;if(CLIP.src&&!CLIP.src.startsWith('data:'))return; // schon ein Lied geladen: nicht überschreiben
+  if(unlocked||(localStorage.r&&!sdkMaybe()))return; // Browser-Player: Spotify-App ist nicht im Spiel, Freischalten schadet nicht
+  unlocked=true;if(CLIP.src&&!CLIP.src.startsWith('data:'))return; // schon ein Lied geladen: nicht überschreiben
   CLIP.src='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';CLIP.play().catch(()=>{})}
 function jsonp(url){return new Promise((res,rej)=>{const cb='dz'+Math.random().toString(36).slice(2),el=document.createElement('script');
   const t=setTimeout(()=>{clean();rej(Error('Deezer antwortet nicht.'))},8000);
@@ -518,6 +522,7 @@ async function findTrack(s){
   return localStorage[key]=best.id;
 }
 async function playCard(n){
+  TAPT=Date.now();
   dlog('Karte '+n+' · Modus '+WANT()+(WANT()==='spotify'?' · '+(sdkMaybe()?'Browser-Player':'Spotify-App ('+(SDKBAD||'kein Browser-Player')+')'):''));
   WAKE=null;const me=++LATE;
   const s=songs()[n-1];
@@ -679,6 +684,9 @@ function account(){const box=$('where');if(box.innerHTML){box.innerHTML='';retur
   add('Abmelden',()=>{['r','exp','t','v','scope'].forEach(k=>delete localStorage[k]);box.innerHTML='';modeSwitch();needLogin()});
   add('Schließen',()=>{box.innerHTML=''})}
 function needLogin(){show('Einmal mit Spotify (Premium) verbinden, dann geht es los.');actions(['login'])}
+let BUSY=false;
+function busy(p){BUSY=true;if(MODE==='spotify')show('Lädt …');const end=()=>{BUSY=false;if($('status').textContent==='Lädt …')show('')};
+  const safety=setTimeout(end,9000);return p.finally(()=>{clearTimeout(safety);end()})}
 function mainAction(){
   unlockAudio();
   if(WANT()==='spotify'&&!localStorage.r)return needLogin();
@@ -687,8 +695,12 @@ function mainAction(){
     const t=sdkTapResume(n.uri,n.pos);
     const again=()=>{saved={uri:n.uri,pos:n.pos};return spResume(n.pos)};
     return (t?t.then(ok=>ok||again()):again()).catch(show)}
+  if(BUSY)return; // Weiter läuft noch an: zweites Antippen nicht als Pause werten
   if($('disc').classList.contains('spin'))return BTN.pause[1]();
-  if(paused&&current)return BTN.resume[1]();
+  if(paused&&current){TAPT=Date.now();
+    if(MODE==='spotify'&&DEV&&DEV===SDKID&&saved){const n=saved,t=sdkTapResume(n.uri,n.pos); // direkt im Antippen weiter
+      if(t)return busy(t.then(ok=>ok||spResume(n.pos)).catch(show))}
+    return busy(Promise.resolve(BTN.resume[1]()))}
   if(current)return playCard(current).catch(show);
   scan();
 }
@@ -871,7 +883,7 @@ function pdf(side){
 
 // Seite geöffnet: Rückkehr vom Spotify-Login und/oder Karte per Handy-Kamera gescannt (?c=17)
 // Immer die neueste Version laden (Handys halten alte Seiten sonst im Speicher)
-const VERSION='v41';
+const VERSION='v42';
 fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VERSION='([^']+)'/);
   if(m&&m[1]!==VERSION&&sessionStorage.upd!==m[1]){sessionStorage.upd=m[1];location.replace(REDIRECT+'?'+(pending?'c='+pending+'&':'')+'u='+Date.now())}}).catch(()=>{});
 {const d=new URLSearchParams(location.search).get('debug');if(d!==null)localStorage.debug=d}
